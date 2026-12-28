@@ -20,6 +20,7 @@ pub mod fragments;
 pub mod graph_overlay;
 #[cfg(test)]
 mod library_tests;
+pub mod study;
 pub mod training;
 
 const MAX_NODES: usize = 50_000;
@@ -255,7 +256,7 @@ pub struct PreparedMove {
     pub path_uci: Vec<String>,
     pub links: Vec<KnowledgeLink>,
 }
-fn position(fen: &str) -> Result<Chess, AppError> {
+pub(crate) fn position(fen: &str) -> Result<Chess, AppError> {
     fen.parse::<Fen>()
         .map_err(error)?
         .into_position(CastlingMode::Standard)
@@ -305,7 +306,7 @@ fn at<'a>(root: &'a VariationNode, path: &[usize]) -> &'a VariationNode {
     }
     current
 }
-fn at_mut<'a>(root: &'a mut VariationNode, path: &[usize]) -> &'a mut VariationNode {
+pub(crate) fn at_mut<'a>(root: &'a mut VariationNode, path: &[usize]) -> &'a mut VariationNode {
     let mut current = root;
     for &i in path {
         current = &mut current.children[i];
@@ -325,7 +326,7 @@ fn find_path(node: &VariationNode, id: &str, path: &mut Vec<usize>) -> bool {
     }
     false
 }
-fn node_path(root: &VariationNode, id: &str) -> Result<Vec<usize>, AppError> {
+pub(crate) fn node_path(root: &VariationNode, id: &str) -> Result<Vec<usize>, AppError> {
     let mut path = vec![];
     if find_path(root, id, &mut path) {
         Ok(path)
@@ -873,6 +874,9 @@ fn escaped(s: &str) -> String {
 }
 pub fn export_document(document: &KnowledgeDocument) -> Result<String, AppError> {
     validate_document(document)?;
+    if document.chapters.is_empty() {
+        return Err(error("Для экспорта PGN нужна глава с доской"));
+    }
     let mut chapters = vec![];
     for (index, chapter) in document.chapters.iter().enumerate() {
         let mut tags = chapter.headers.clone();
@@ -1005,10 +1009,7 @@ pub fn position_count(document: &KnowledgeDocument) -> usize {
         .map(|chapter| count(&chapter.root))
         .sum()
 }
-fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, AppError> {
-    if tags.len() > 32 {
-        return Err(error("Допускается не больше 32 тегов"));
-    }
+pub(crate) fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, AppError> {
     let mut seen = HashSet::new();
     let mut normalized = Vec::new();
     for tag in tags {
@@ -1107,7 +1108,14 @@ fn validate_document(document: &KnowledgeDocument) -> Result<(), AppError> {
         || !["white", "black", "both"].contains(&document.side.as_str())
         || document.title.trim().is_empty()
         || document.title.len() > 500
-        || document.chapters.is_empty()
+        || (document.chapters.is_empty()
+            && (document.kind != "study"
+                || fragments::is_active(document)
+                || !document
+                    .metadata
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty())))
         || document.chapters.len() > MAX_CHAPTERS
     {
         return Err(error("Некорректные свойства документа"));
@@ -1284,6 +1292,69 @@ fn decode(json: &str) -> Result<KnowledgeDocument, AppError> {
     }
     Ok(document)
 }
+// A bad move is useful as opponent context, never as the player's preparation.
+// Keep annotations and original paths intact; prune only disposable projections.
+fn excluded_side(parent: &VariationNode, child: &VariationNode) -> i64 {
+    if child.nags.iter().any(|n| matches!(n, 2 | 4)) {
+        if parent.fen.split_whitespace().nth(1) == Some("w") {
+            1
+        } else {
+            2
+        }
+    } else {
+        0
+    }
+}
+pub(crate) fn prepared_mask(side: &str) -> i64 {
+    match side {
+        "white" => 1,
+        "black" => 2,
+        _ => 3,
+    }
+}
+pub(crate) fn prune_preparation(document: &mut KnowledgeDocument, side: &str) {
+    fn prune(node: &mut VariationNode, mask: i64) {
+        let mut children = std::mem::take(&mut node.children);
+        children.retain_mut(|child| {
+            if excluded_side(node, child) & mask != 0 {
+                return false;
+            }
+            prune(child, mask);
+            true
+        });
+        node.children = children;
+    }
+    for chapter in &mut document.chapters {
+        prune(&mut chapter.root, prepared_mask(side));
+    }
+}
+
+pub(crate) fn index_exclusions(
+    conn: &Connection,
+    document: &KnowledgeDocument,
+) -> Result<(), AppError> {
+    fn visit(
+        stmt: &mut rusqlite::Statement<'_>,
+        id: &str,
+        chapter: &str,
+        parent: &VariationNode,
+        inherited: i64,
+    ) -> Result<(), AppError> {
+        for child in &parent.children {
+            let mask = inherited | excluded_side(parent, child);
+            if mask != 0 {
+                stmt.execute(params![mask, id, chapter, child.id])?;
+            }
+            visit(stmt, id, chapter, child, mask)?;
+        }
+        Ok(())
+    }
+    let mut stmt=conn.prepare_cached("UPDATE knowledge_node_index SET excluded_sides=?1 WHERE document_id=?2 AND chapter_id=?3 AND node_id=?4")?;
+    for chapter in &document.chapters {
+        visit(&mut stmt, &document.id, &chapter.id, &chapter.root, 0)?;
+    }
+    Ok(())
+}
 fn reindex(conn: &Connection, document: &KnowledgeDocument) -> Result<(), AppError> {
     let modern: bool = conn.query_row(
         "SELECT count(*) FROM pragma_table_info('knowledge_node_index') WHERE name='fen'",
@@ -1339,6 +1410,9 @@ fn reindex(conn: &Connection, document: &KnowledgeDocument) -> Result<(), AppErr
                 }
             }
         }
+    }
+    if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? >= 12 {
+        index_exclusions(conn, document)?;
     }
     Ok(())
 }
@@ -1531,13 +1605,17 @@ pub fn export_file(
     revision: Option<i64>,
     path: &std::path::Path,
 ) -> Result<(), AppError> {
+    write_pgn(path, &export_document(&load(conn, id, revision)?)?)
+}
+
+fn write_pgn(path: &std::path::Path, pgn: &str) -> Result<(), AppError> {
     if !path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pgn"))
     {
         return Err(error("Укажите расширение .pgn"));
     }
-    std::fs::write(path, export_document(&load(conn, id, revision)?)?).map_err(error)
+    std::fs::write(path, pgn).map_err(error)
 }
 pub fn delete_study(conn: &Connection, id: &str, expected_revision: i64) -> Result<(), AppError> {
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
@@ -1574,6 +1652,33 @@ pub fn delete_study(conn: &Connection, id: &str, expected_revision: i64) -> Resu
     tx.commit()?;
     Ok(())
 }
+/// Insert a legal continuation once, including when two forecasts share a prefix.
+pub(crate) fn continuation<'a>(
+    parent: &'a mut VariationNode,
+    uci: &str,
+) -> Result<(&'a mut VariationNode, bool), AppError> {
+    let mut pos = position(&parent.fen)?;
+    let mv = uci
+        .parse::<UciMove>()
+        .map_err(error)?
+        .to_move(&pos)
+        .map_err(error)?;
+    let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
+    if let Some(index) = parent
+        .children
+        .iter()
+        .position(|c| c.uci.as_deref() == Some(&uci))
+    {
+        return Ok((&mut parent.children[index], false));
+    }
+    let san = SanPlus::from_move(pos.clone(), mv).to_string();
+    pos.play_unchecked(mv);
+    parent
+        .children
+        .push(node(&pos, parent.ply + 1, Some(uci), Some(san))?);
+    Ok((parent.children.last_mut().unwrap(), true))
+}
+
 pub fn apply(
     conn: &Connection,
     id: &str,
@@ -1662,24 +1767,7 @@ pub fn apply(
                 EditOperation::AddMove { parent_id, uci, .. } => {
                     let path = node_path(&chapter.root, &parent_id)?;
                     let parent = at_mut(&mut chapter.root, &path);
-                    let mut pos = position(&parent.fen)?;
-                    let mv = uci
-                        .parse::<UciMove>()
-                        .map_err(error)?
-                        .to_move(&pos)
-                        .map_err(error)?;
-                    let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
-                    if !parent
-                        .children
-                        .iter()
-                        .any(|c| c.uci.as_deref() == Some(&uci))
-                    {
-                        let san = SanPlus::from_move(pos.clone(), mv).to_string();
-                        pos.play_unchecked(mv);
-                        parent
-                            .children
-                            .push(node(&pos, parent.ply + 1, Some(uci), Some(san))?);
-                    }
+                    continuation(parent, &uci)?;
                 }
                 EditOperation::RemoveVariation { node_id, .. }
                 | EditOperation::PromoteVariation { node_id, .. } => {
@@ -1710,6 +1798,9 @@ pub fn apply(
             }
         }
     }
+    if document.kind == "analysis" {
+        crate::game_review::studio::validate_tree(conn, &document)?;
+    }
     document.revision += 1;
     document.updated_at_ms = now_ms();
     persist(conn, &document, Some(expected))?;
@@ -1723,6 +1814,13 @@ pub fn navigate(
     revision: Option<i64>,
 ) -> Result<Navigation, AppError> {
     let document = load(conn, id, revision)?;
+    Ok(navigate_in(&document, chapter_id, node_id)?.0)
+}
+pub(crate) fn navigate_in<'a>(
+    document: &'a KnowledgeDocument,
+    chapter_id: &str,
+    node_id: &str,
+) -> Result<(Navigation, &'a VariationNode), AppError> {
     let chapter = document
         .chapters
         .iter()
@@ -1747,26 +1845,36 @@ pub fn navigate(
             san: SanPlus::from_move(pos.clone(), *mv).to_string(),
         })
         .collect();
-    Ok(Navigation {
-        document_id: document.id,
-        revision: document.revision,
-        chapter_id: chapter.id.clone(),
-        node_id: node.id.clone(),
-        path_node_ids,
-        path_uci,
-        initial_fen: chapter.initial_fen.clone(),
-        fen: node.fen.clone(),
-        position_key: node.position_key.clone(),
-        turn: if pos.turn() == Color::White {
-            "white"
-        } else {
-            "black"
-        }
-        .into(),
-        legal_moves,
-    })
+    Ok((
+        Navigation {
+            document_id: document.id.clone(),
+            revision: document.revision,
+            chapter_id: chapter.id.clone(),
+            node_id: node.id.clone(),
+            path_node_ids,
+            path_uci,
+            initial_fen: chapter.initial_fen.clone(),
+            fen: node.fen.clone(),
+            position_key: node.position_key.clone(),
+            turn: if pos.turn() == Color::White {
+                "white"
+            } else {
+                "black"
+            }
+            .into(),
+            legal_moves,
+        },
+        node,
+    ))
 }
 pub fn overlay(conn: &Connection, document_ids: &[String]) -> Result<Vec<PreparedMove>, AppError> {
+    overlay_for_side(conn, document_ids, None)
+}
+pub(crate) fn overlay_for_side(
+    conn: &Connection,
+    document_ids: &[String],
+    color: Option<&str>,
+) -> Result<Vec<PreparedMove>, AppError> {
     fn walk(
         document: &KnowledgeDocument,
         chapter: &Chapter,
@@ -1798,13 +1906,19 @@ pub fn overlay(conn: &Connection, document_ids: &[String]) -> Result<Vec<Prepare
     }
     let mut out = vec![];
     for id in document_ids {
-        let document = load(conn, id, None)?;
+        let mut document = load(conn, id, None)?;
         if !["repertoire", "study"].contains(&document.kind.as_str())
             || (document.kind == "study" && !fragments::is_attachment(&document))
             || (fragments::is_attachment(&document) && !fragments::is_active(&document))
         {
             continue;
         }
+        let side = if document.side == "both" {
+            color.unwrap_or("both").to_owned()
+        } else {
+            document.side.clone()
+        };
+        prune_preparation(&mut document, &side);
         for chapter in &document.chapters {
             walk(&document, chapter, &chapter.root, &mut vec![], &mut out);
         }

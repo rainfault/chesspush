@@ -13,7 +13,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Listener, Manager, State};
 
 struct ActiveJob {
     id: String,
@@ -342,6 +342,7 @@ async fn disconnect_lichess(app: tauri::AppHandle) -> Result<AccountStatus, AppE
 }
 
 pub fn run() {
+    let closing = AtomicBool::new(false);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
@@ -375,8 +376,16 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            crate::practice::desktop::practice_overview,
+            crate::practice::desktop::practice_open,
+            crate::practice::desktop::practice_change,
+            crate::practice::desktop::practice_submit,
+            crate::practice::desktop::practice_hint,
+            crate::practice::desktop::practice_cancel,
             crate::game_review_desktop::game_review_list,
             crate::game_review_desktop::game_review_open,
+            crate::game_review_desktop::game_review_edit,
+            crate::game_review_desktop::game_review_compare,
             crate::game_review_desktop::game_review_mark,
             crate::game_review_desktop::game_review_save_knowledge,
             crate::game_review_desktop::game_review_evaluate,
@@ -391,6 +400,11 @@ pub fn run() {
             crate::profile_desktop::profile_status,
             profile_restart_restore,
             crate::knowledge::desktop::knowledge_list,
+            crate::knowledge::desktop::study_library,
+            crate::knowledge::desktop::study_search,
+            crate::knowledge::desktop::study_prepare,
+            crate::knowledge::desktop::study_save,
+            crate::knowledge::desktop::study_export,
             crate::knowledge::desktop::knowledge_load,
             crate::knowledge::desktop::knowledge_create,
             crate::knowledge::desktop::knowledge_import,
@@ -433,6 +447,7 @@ pub fn run() {
             crate::statistics::desktop::statistics_state,
             crate::statistics::desktop::statistics_report,
             crate::statistics::desktop::statistics_openings,
+            crate::statistics::desktop::statistics_opening_tables,
             crate::statistics::desktop::statistics_preferences,
             crate::statistics::desktop::statistics_preferences_save,
             crate::statistics::desktop::statistics_reset,
@@ -449,16 +464,29 @@ pub fn run() {
             crate::statistics::desktop::statistics_engine_cancel,
             crate::statistics::desktop::statistics_quarantine_retry
         ])
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 // Prevent immediately. Credential/session and parser locks may wait for a
                 // committed SQLite batch, and must never be acquired on the window thread.
                 api.prevent_close();
-                if !crate::statistics::desktop::stop(window.app_handle()) {
+                if closing.swap(true, Ordering::SeqCst) {
                     return;
                 }
                 let handle = window.app_handle().clone();
                 std::thread::spawn(move || {
+                    // Flush debounced edits before stop() closes admission to SQLite
+                    // commands. A missing or unresponsive WebView must not block exit.
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let listener = handle.once("study-flushed", move |_| {
+                        let _ = tx.send(());
+                    });
+                    if handle.emit("study-flush", ()).is_ok() {
+                        let _ = rx.recv_timeout(std::time::Duration::from_secs(4));
+                    }
+                    handle.unlisten(listener);
+                    if !crate::statistics::desktop::stop(&handle) {
+                        return;
+                    }
                     let _ = handle.state::<LichessService>().cancel_auth();
                     if let Ok(active) = handle.state::<Jobs>().0.lock()
                         && let Some(job) = active.as_ref()

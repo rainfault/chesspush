@@ -337,7 +337,7 @@ fn project(document: &KnowledgeDocument, scope: &Scope) -> Result<Projection, Ap
 /// and opponent replies; it never copies those lines into training storage.
 fn project_scope(conn: &Connection, scope: &Scope) -> Result<Projection, AppError> {
     let Some(document_id) = &scope.source_document_id else {
-        return project(&fragments::combined(conn, &scope.side)?, scope);
+        return project(&fragments::combine(conn, &scope.side, true)?, scope);
     };
     let chapter_id = scope.chapter_id.as_deref().ok_or_else(|| {
         AppError::new(
@@ -368,6 +368,7 @@ fn project_scope(conn: &Connection, scope: &Scope) -> Result<Projection, AppErro
             "Глава исследования изменена или удалена. Выберите другую главу.",
         ));
     }
+    prune_preparation(&mut document, &scope.side);
     project(&document, scope)
 }
 
@@ -1549,6 +1550,23 @@ mod tests {
     }
 
     const LONG_LINE: &str = "1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O 9.h3 Nb8 10.d4 Nbd7 11.c4 c6 12.Nc3 Bb7 *";
+
+    #[test]
+    fn annotated_blunder_is_an_opponent_example_but_never_our_answer() {
+        let conn = db();
+        let doc = attached(&conn, "1.f3 e5 2.e4 (2.g4?? Qh4#) *", "both");
+        let mut branch = scope("white");
+        branch.source_document_id = Some(doc.id.clone());
+        branch.chapter_id = Some(doc.chapters[0].id.clone());
+        for target in [scope("white"), branch] {
+            let projection = project_scope(&conn, &target).unwrap();
+            assert_eq!(projection.decisions.len(), 2);
+            assert_eq!(projection.decisions[1].solution_key, "e2e4");
+        }
+        let black = project_scope(&conn, &scope("black")).unwrap();
+        assert!(black.decisions.iter().any(|d| d.solution_key == "d8h4"));
+        assert_eq!(load(&conn, &doc.id, None).unwrap(), doc);
+    }
 
     #[test]
     fn new_positions_are_shown_before_interleaved_independent_recall() {

@@ -112,6 +112,8 @@ pub struct GraphProjection {
     pub previews: Vec<GraphPreview>,
     pub alternative_paths: usize,
     pub branch_games: usize,
+    /// Only a game that followed the displayed move order can supply a path link.
+    pub branch_example: Option<OccurrenceRef>,
     pub all_paths: bool,
     pub repertoire_ends_here: bool,
     pub review_refs: Vec<GraphReviewReference>,
@@ -152,6 +154,8 @@ pub struct GraphEvidence {
     pub result: String,
     pub outcome: String,
     pub timestamp_ms: Option<i64>,
+    pub control: String,
+    pub opponent_rating: Option<i32>,
     pub fen: String,
     pub san: Option<String>,
     pub uci: Option<String>,
@@ -320,19 +324,12 @@ fn selection(filter: &StatisticsFilter) -> Selection {
         conditions.push(format!("(instr(lower(g.opening_name),?{i})>0 OR lower(g.opening_eco)=?{i} OR lower(g.opening_family)=?{i})"));
     }
     if let Some(ids) = &filter.game_ids {
-        let placeholders = ids
-            .iter()
-            .map(|id| {
-                values.push(Value::Text(id.clone()));
-                format!("?{}", values.len())
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        conditions.push(if ids.is_empty() {
-            "0".into()
-        } else {
-            format!("g.external_ref IN ({placeholders})")
-        });
+        // A popular opening can exceed SQLite's bind parameter limit.
+        values.push(Value::Text(serde_json::json!(ids).to_string()));
+        conditions.push(format!(
+            "g.external_ref IN (SELECT value FROM json_each(?{}))",
+            values.len()
+        ));
     }
     conditions.push(if filter.include_uncertain.unwrap_or(false) {
         "a.eligibility IN ('eligible','boundary_uncertain')".into()
@@ -552,7 +549,11 @@ pub fn query(conn: &Connection, request: &GraphRequest) -> Result<GraphProjectio
     let depth = request.depth.unwrap_or(2).clamp(1, 5) as usize;
     let top_k = request.top_k.unwrap_or(6).clamp(1, 30) as usize;
     let max_nodes = request.max_nodes.unwrap_or(120).clamp(2, 300) as usize;
-    let prepared = crate::knowledge::overlay(conn, &request.repertoire_ids)?;
+    let prepared = crate::knowledge::overlay_for_side(
+        conn,
+        &request.repertoire_ids,
+        request.filter.color.as_deref(),
+    )?;
     let include_knowledge = request.include_knowledge.unwrap_or(true);
     let mut queue = VecDeque::from([(selected_key.clone(), 0usize)]);
     let mut scheduled = HashSet::from([selected_key.clone()]);
@@ -652,6 +653,7 @@ pub fn query(conn: &Connection, request: &GraphRequest) -> Result<GraphProjectio
     let branch = branch_selection(&initial, &line)?;
     let branch_node = node(conn, &branch, &selected_key, &request.filter)?;
     let branch_games = branch_node.games;
+    let branch_example = branch_node.example.clone();
     let alternative_paths =
         alternative_path_count(conn, &selection, &selected_key, &initial, &line)?;
     let local_selection = if request.all_paths {
@@ -770,6 +772,7 @@ pub fn query(conn: &Connection, request: &GraphRequest) -> Result<GraphProjectio
         previews,
         alternative_paths,
         branch_games,
+        branch_example,
         all_paths: request.all_paths,
         review_refs,
         review_analysed_games,
@@ -872,8 +875,8 @@ pub fn evidence(
         request.limit.min(100)
     };
     let offset = request.offset.min(total);
-    let rows=conn.prepare(&format!("{} SELECT s.external_ref,n.revision,n.ply,s.account_id,s.user_color,s.white,s.black,s.result,s.outcome,s.timestamp_ms,n.fen,n.san,n.uci {from} ORDER BY s.timestamp_ms DESC,s.external_ref,n.ply LIMIT {limit} OFFSET {offset}",selected.cte))?
-        .query_map(rusqlite::params_from_iter(values.iter()),|r|Ok(GraphEvidence{reference:OccurrenceRef{game_id:r.get(0)?,revision:r.get(1)?,ply:r.get(2)?},account_id:r.get(3)?,own_color:r.get(4)?,white:r.get(5)?,black:r.get(6)?,result:r.get(7)?,outcome:r.get(8)?,timestamp_ms:r.get(9)?,fen:r.get(10)?,san:r.get(11)?,uci:r.get(12)?}))?.collect::<Result<Vec<_>,_>>()?;
+    let rows=conn.prepare(&format!("{} SELECT s.external_ref,n.revision,n.ply,s.account_id,s.user_color,s.white,s.black,s.result,s.outcome,s.timestamp_ms,n.fen,n.san,n.uci,s.control,CASE WHEN s.user_color='white' THEN s.black_rating ELSE s.white_rating END {from} ORDER BY s.timestamp_ms DESC,s.external_ref,n.ply LIMIT {limit} OFFSET {offset}",selected.cte))?
+        .query_map(rusqlite::params_from_iter(values.iter()),|r|Ok(GraphEvidence{reference:OccurrenceRef{game_id:r.get(0)?,revision:r.get(1)?,ply:r.get(2)?},account_id:r.get(3)?,own_color:r.get(4)?,white:r.get(5)?,black:r.get(6)?,result:r.get(7)?,outcome:r.get(8)?,timestamp_ms:r.get(9)?,fen:r.get(10)?,san:r.get(11)?,uci:r.get(12)?,control:r.get(13)?,opponent_rating:r.get(14)?}))?.collect::<Result<Vec<_>,_>>()?;
     let has_more = offset + rows.len() < total;
     Ok(GraphEvidencePage {
         rows,
@@ -1282,6 +1285,7 @@ mod tests {
         let all = query(&conn, &req).unwrap();
         assert_eq!(all.selected.games, 2);
         assert_eq!(all.branch_games, 1);
+        assert_eq!(all.branch_example.as_ref().unwrap().game_id, a.id);
         assert_eq!(all.continuations.len(), 2);
         assert_eq!(
             all.continuations
@@ -1302,6 +1306,16 @@ mod tests {
             ..req
         };
         assert_eq!(query(&conn, &phantom).unwrap().selected.games, 0);
+        let transposed = query(
+            &conn,
+            &GraphRequest {
+                all_paths: true,
+                ..phantom
+            },
+        )
+        .unwrap();
+        assert_eq!(transposed.selected.example.unwrap().game_id, b.id);
+        assert!(transposed.branch_example.is_none());
         let cycle = game("prefixCycle", "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8");
         save(&conn, &cycle);
         let root = query(

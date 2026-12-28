@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 13;
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
     if let Some(parent) = path.parent() {
@@ -34,8 +34,12 @@ pub fn open(path: &Path) -> Result<Connection, AppError> {
             "before-adaptive-training"
         } else if version < 10 {
             "before-knowledge-library"
-        } else {
+        } else if version < 11 {
             "before-game-review"
+        } else if version < 12 {
+            "before-practice"
+        } else {
+            "before-study"
         };
         let destination = path.with_extension(format!("{prefix}-v{version}-{stamp}.sqlite3"));
         conn.backup("main", &destination, None)?;
@@ -77,6 +81,22 @@ pub fn open(path: &Path) -> Result<Connection, AppError> {
     }
     if version < 11 {
         conn.execute_batch(include_str!("../migrations/011_game_review.sql"))?;
+    }
+    if version < 12 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(include_str!("../migrations/012_practice.sql"))?;
+        {
+            let mut query = tx.prepare(
+                "SELECT id FROM knowledge_documents WHERE kind IN ('study','repertoire')",
+            )?;
+            for id in query.query_map([], |r| r.get::<_, String>(0))? {
+                crate::knowledge::index_exclusions(&tx, &crate::knowledge::load(&tx, &id?, None)?)?;
+            }
+        }
+        tx.commit()?;
+    }
+    if version < 13 {
+        conn.execute_batch(include_str!("../migrations/013_study.sql"))?;
     }
     if version < SCHEMA_VERSION {
         let violations: i64 =
@@ -834,7 +854,9 @@ mod game_review_migration_tests {
                 e.file_name()
                     .to_string_lossy()
                     .contains("before-game-review-v10")
-                    && e.path().extension().is_some_and(|extension| extension == "sqlite3")
+                    && e.path()
+                        .extension()
+                        .is_some_and(|extension| extension == "sqlite3")
             })
             .collect::<Vec<_>>();
         assert_eq!(copies.len(), 1);
@@ -851,8 +873,13 @@ mod game_review_migration_tests {
             std::fs::read_dir(dir.path())
                 .unwrap()
                 .filter_map(Result::ok)
-                .filter(|e| e.file_name().to_string_lossy().contains("before-game-review-v10")
-                    && e.path().extension().is_some_and(|extension| extension == "sqlite3"))
+                .filter(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .contains("before-game-review-v10")
+                    && e.path()
+                        .extension()
+                        .is_some_and(|extension| extension == "sqlite3"))
                 .count(),
             1
         );

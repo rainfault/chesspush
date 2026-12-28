@@ -1,0 +1,327 @@
+@media (max-width: 1120px) {
+  .app-workspace .app-header {
+    gap: 12px;
+    padding: 0 14px;
+  }
+  .app-workspace .app-header nav button {
+    padding: 0 8px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 960px) {
+  .app-workspace .app-header {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .app-workspace .app-header nav button {
+    padding: 0 5px;
+  }
+  .app-workspace .app-header .wordmark {
+    font-size: 24px;
+  }
+}
+.practice {
+  padding: 10px 20px 18px;
+  max-width: 1800px;
+  margin: auto;
+  font-variant-numeric: tabular-nums;
+}
+.practice-library {
+  max-width: 1380px;
+  height: calc(100dvh - 60px);
+  display: flex;
+  flex-direction: column;
+}
+.practice header,
+.practice footer,
+.practice-line,
+.practice-controls,
+.practice-links,
+.practice-tabs,
+.practice-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.practice header,
+.practice footer {
+  padding: 8px 12px;
+  min-height: 52px;
+}
+.practice-library > header {
+  padding-left: 0;
+  padding-right: 0;
+}
+.practice h1,
+.practice h2,
+.practice h3 {
+  font-weight: 400;
+  margin: 0 auto 0 0;
+}
+.practice h1 {
+  font-size: 24px;
+}
+.practice h2 {
+  font-size: 21px;
+}
+.practice h3 {
+  font-size: 18px;
+}
+.practice header select,
+.practice-line select {
+  width: auto;
+  max-width: 220px;
+}
+.practice-tabs {
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+}
+.practice-tabs button {
+  padding: 12px 18px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  font-size: 16px;
+}
+.practice-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: currentColor;
+}
+.practice-list,
+.practice-panel {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 3px #0002;
+  overflow: auto;
+  min-height: 0;
+}
+.practice-list > header {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+  border-bottom: 1px solid var(--border);
+}
+.practice-list header > span:first-child,
+.practice-panel header button,
+.practice-controls button:first-child,
+.practice-input strong {
+  margin-right: auto;
+}
+.practice-mode {
+  gap: 0;
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+}
+.practice-mode button {
+  flex: 1;
+  white-space: nowrap;
+}
+.practice-mode button[aria-pressed="true"],
+.practice-controls button[aria-pressed="true"],
+.practice-panel footer button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selected);
+}
+.practice .practice-text,
+.practice-links button {
+  color: var(--accent);
+}
+.practice-text:disabled {
+  color: var(--text);
+  opacity: 1;
+}
+.practice table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+.practice th {
+  font-weight: 400;
+  color: var(--secondary);
+  background: var(--surface-muted);
+}
+.practice td,
+.practice th {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.practice td:first-child button {
+  text-align: left;
+  padding-left: 0;
+  max-width: 37vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.practice tr:hover td {
+  background: var(--surface-muted);
+}
+.practice td:last-child,
+.practice th:last-child {
+  text-align: right;
+}
+.practice-losses,
+.practice-log {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.practice-log summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.practice-log .practice-results {
+  margin: 12px 0;
+  max-width: 720px;
+}
+.practice-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 44px;
+}
+.practice-empty button {
+  color: var(--accent);
+}
+.practice-links {
+  border-bottom: 1px solid var(--border);
+  padding: 0 6px;
+  flex-wrap: wrap;
+}
+.practice-links button {
+  padding: 5px 8px;
+}
+.practice-solve {
+  --size: min(calc(100dvh - 146px), calc(100vw - 440px), 1080px);
+  display: grid;
+  grid-template-columns: var(--size) minmax(340px, 440px);
+  justify-content: center;
+  gap: 20px;
+  margin-top: 6px;
+}
+.practice-board,
+.practice-panel {
+  min-width: 0;
+}
+.practice-blind cg-board piece {
+  visibility: hidden;
+}
+.practice-controls {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.practice-controls button:not(:first-child) {
+  font-size: 16px;
+}
+.practice-panel {
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--size) + 44px);
+  overflow: hidden;
+}
+.practice-panel header,
+.practice-panel footer {
+  background: var(--surface-muted);
+  justify-content: space-between;
+}
+.practice-scroll {
+  padding: 18px;
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.practice-scroll > * {
+  flex-shrink: 0;
+}
+.practice-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.practice-line > h2 + strong {
+  font-size: 22px;
+  font-weight: 400;
+}
+.practice-line > span {
+  color: var(--secondary);
+}
+.practice-input {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.practice-input input {
+  font: 16px var(--font-moves);
+}
+.practice-panel .practice-check {
+  margin: 8px 12px;
+  flex-shrink: 0;
+}
+.practice-alert {
+  padding: 8px 12px;
+  max-height: 110px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.practice-results,
+.practice-variation {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.practice-variation {
+  padding: 12px 0;
+  border-block: 1px solid var(--border);
+}
+.practice-verdict {
+  font-size: 19px;
+  font-weight: 500;
+}
+.practice-good,
+.practice-verdict.correct {
+  color: var(--success);
+}
+.practice-bad,
+.practice-verdict.wrong,
+.practice-verdict.timeout {
+  color: var(--error);
+}
+.practice-verdict.assisted,
+.practice-verdict.unknown {
+  color: var(--warning);
+}
+.practice-moves {
+  font: 500 17px/1.6 var(--font-moves);
+}
+.practice-moves button {
+  padding: 2px 5px;
+}
+.practice-moves button:disabled {
+  opacity: 1;
+  background: transparent;
+}
+@media (max-width: 1050px) {
+  .practice {
+    padding-inline: 12px;
+  }
+  .practice-solve {
+    gap: 12px;
+    --size: min(calc(100dvh - 146px), calc(100vw - 398px));
+  }
+  .practice-scroll {
+    padding: 12px;
+    gap: 12px;
+  }
+  .practice td,
+  .practice th {
+    padding-inline: 7px;
+  }
+  .practice td:last-child button {
+    padding-inline: 5px;
+  }
+  .practice td:first-child button {
+    max-width: 24vw;
+  }
+}

@@ -96,6 +96,7 @@ export interface Projection {
   previews: GraphPreview[];
   alternative_paths: number;
   branch_games: number;
+  branch_example: OccurrenceRef | null;
   all_paths: boolean;
   repertoire_ends_here: boolean;
   review_refs: GraphReviewReference[];
@@ -143,6 +144,8 @@ export interface EvidenceRow {
   result: string;
   outcome: string;
   timestamp_ms: number | null;
+  control: string;
+  opponent_rating: number | null;
   fen: string;
   san: string | null;
   uci: string | null;

@@ -23,6 +23,45 @@ cg-board {
   image-rendering: auto;
   backface-visibility: hidden;
 }
+:root[data-board] cg-board {
+  background: var(--board-pattern);
+}
+:root[data-pieces] .cg-wrap piece.white.pawn {
+  background-image: var(--piece-wP);
+}
+:root[data-pieces] .cg-wrap piece.white.rook {
+  background-image: var(--piece-wR);
+}
+:root[data-pieces] .cg-wrap piece.white.knight {
+  background-image: var(--piece-wN);
+}
+:root[data-pieces] .cg-wrap piece.white.bishop {
+  background-image: var(--piece-wB);
+}
+:root[data-pieces] .cg-wrap piece.white.queen {
+  background-image: var(--piece-wQ);
+}
+:root[data-pieces] .cg-wrap piece.white.king {
+  background-image: var(--piece-wK);
+}
+:root[data-pieces] .cg-wrap piece.black.pawn {
+  background-image: var(--piece-bP);
+}
+:root[data-pieces] .cg-wrap piece.black.rook {
+  background-image: var(--piece-bR);
+}
+:root[data-pieces] .cg-wrap piece.black.knight {
+  background-image: var(--piece-bN);
+}
+:root[data-pieces] .cg-wrap piece.black.bishop {
+  background-image: var(--piece-bB);
+}
+:root[data-pieces] .cg-wrap piece.black.queen {
+  background-image: var(--piece-bQ);
+}
+:root[data-pieces] .cg-wrap piece.black.king {
+  background-image: var(--piece-bK);
+}
 .cg-wrap coords {
   font-size: clamp(10px, 1.1vw, 14px);
   font-weight: 600;
@@ -59,11 +98,11 @@ coords.files coord:nth-child(even) {
 }
 coords.ranks coord:nth-child(even),
 coords.files coord:nth-child(odd) {
-  color: #946f51;
+  color: var(--coord-dark, #946f51);
 }
 coords.ranks.black coord:nth-child(odd),
 coords.files.black coord:nth-child(even) {
-  color: #946f51;
+  color: var(--coord-dark, #946f51);
 }
 coords.ranks.black coord:nth-child(even),
 coords.files.black coord:nth-child(odd) {

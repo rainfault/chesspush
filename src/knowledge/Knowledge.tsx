@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { errorMessage } from "../api";
-import { KnowledgeEditor } from "./KnowledgeEditor";
+import { sourceFor, type Target } from "../practice/api";
 import {
   KnowledgeRepertoireActions,
   type SourceGameTarget,
@@ -13,14 +13,23 @@ import {
   deleteKnowledge,
   exportKnowledgeFile,
   importKnowledgeFile,
-  listDocuments,
-  loadDocument,
   navigateDocument,
 } from "./api";
-import type { DocumentPosition, DocumentSummary, KnowledgeLink } from "./types";
-import "./library.css";
+import type {
+  DocumentPosition,
+  DocumentNavigation,
+  KnowledgeLink,
+} from "./types";
+import { library, loadStudy, saveStudy } from "./study/api";
+import type { Entry, Note } from "./study/material";
+import { Active, type Position } from "./study/Board";
+import { clearRecovery, writeRecovery } from "./study/recovery";
+import { Studio } from "./study/Studio";
+import type { Colors } from "./study/Tags";
+import { Icon, Modal, Tool } from "./study/ui";
 
 export interface KnowledgeTarget {
+  expectedRevision?: number;
   documentId?: string;
   chapterId?: string;
   nodeId?: string;
@@ -29,494 +38,414 @@ export interface KnowledgeTarget {
   mode?: "create" | "import" | "list";
   requestId?: number;
 }
-
-const classification = (item: DocumentSummary) =>
-  item.classification === "position" ? "Позиция" : "Теоретическая заметка";
-const updated = (timestamp: number) =>
-  new Date(timestamp).toLocaleDateString("ru-RU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-
-export function Knowledge({
-  active,
-  initialTarget,
-  onOpenGraph,
-  onOpenRepertoire,
-  onOpenSourceGame,
-}: {
+interface Props {
+  onPractice?: (target: Target) => void;
   active: boolean;
   initialTarget?: KnowledgeTarget;
   onOpenGraph: (position: DocumentPosition) => void;
   onOpenRepertoire?: (target: RepertoireTarget) => void;
   onOpenSourceGame?: (target: SourceGameTarget) => void;
-}) {
-  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
-  const [target, setTarget] = useState<KnowledgeTarget | null>(
-    initialTarget?.mode === "list" ? null : (initialTarget ?? null),
-  );
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState("all");
-  const [tag, setTag] = useState("");
-  const [visible, setVisible] = useState(100);
-  const [deleteTarget, setDeleteTarget] = useState<DocumentSummary | null>(
-    null,
-  );
-  const generation = useRef(0);
-  const mounted = useRef(true);
-  const operation = useRef(false);
-  const currentView = useRef({ active, target });
-  currentView.current = { active, target };
+}
 
-  async function refresh() {
+export function Knowledge(props: Props) {
+  const { active } = props;
+  const [entries, store] = useState<Entry[]>([]);
+  const [colors, palette] = useState<Colors>(new Map());
+  const [item, select] = useState<Note | null>(null);
+  const [busy, wait] = useState(false);
+  const [ready, loaded] = useState(false);
+  const [target, setTarget] = useState<KnowledgeTarget>();
+  const [error, warn] = useState("");
+  const locked = useRef(false);
+  const sequence = useRef(0);
+  const selected = useRef<Note | null>(null);
+  const pending = useRef(new Set<Note>());
+  const [writing, mark] = useState(false);
+  const autosaving = useRef<Promise<void> | null>(null);
+  const saving = useRef<Note | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [closing, setClosing] = useState(false);
+
+  async function refresh(id?: string) {
     if (!isTauri()) {
-      setLoading(false);
+      loaded(true);
       return;
     }
-    const current = ++generation.current;
+    const request = ++sequence.current;
+    const { entries, colors } = await library();
+    if (request !== sequence.current) return;
+    const current = selected.current;
+    const entry =
+      entries.find((n) => n.id === (id ?? current?.id)) ?? entries[0];
+    const next = !entry
+      ? null
+      : current?.id === entry.id &&
+          (current.revision === entry.revision ||
+            pending.current.has(current) ||
+            saving.current === current)
+        ? Object.assign(current, {
+            related: entry.related,
+          })
+        : await loadStudy(entry);
+    if (request !== sequence.current) return;
+    store(entries);
+    palette(colors);
+    loaded(true);
+    selected.current = next;
+    select(next);
+  }
+  async function run(action: () => Promise<void>) {
+    if (locked.current) return;
+    locked.current = true;
+    wait(true);
+    warn("");
     try {
-      const values = await listDocuments();
-      if (mounted.current && current === generation.current)
-        setDocuments(
-          values
-            .filter((item) => item.kind === "study")
-            .sort(
-              (a, b) =>
-                b.updated_at_ms - a.updated_at_ms || a.id.localeCompare(b.id),
-            ),
-        );
-    } catch (reason) {
-      if (mounted.current && current === generation.current)
-        setError(errorMessage(reason));
+      await flush();
+      await action();
+    } catch (e) {
+      warn(errorMessage(e));
     } finally {
-      if (mounted.current && current === generation.current) setLoading(false);
+      locked.current = false;
+      wait(false);
     }
   }
   useEffect(() => {
-    mounted.current = true;
-    void refresh();
+    if (!active) return;
     let disposed = false;
-    let stop: (() => void) | undefined;
-    if (isTauri())
-      void listen("knowledge-updated", () => void refresh())
-        .then((value) => {
-          if (disposed) value();
-          else stop = value;
-        })
-        .catch((reason) => {
-          if (!disposed) setError(errorMessage(reason));
-        });
+    const reload = () => {
+      if (!disposed && !locked.current && !autosaving.current)
+        void refresh().catch((e) => warn(errorMessage(e)));
+    };
+    void flush()
+      .then(() => refresh())
+      .then(() => {
+        if (!disposed) setTarget(props.initialTarget);
+      })
+      .catch((e) => warn(errorMessage(e)));
+    const stop = isTauri() ? listen("knowledge-updated", reload) : undefined;
     return () => {
-      mounted.current = false;
       disposed = true;
-      generation.current++;
-      stop?.();
+      void stop?.then((fn) => fn());
+    };
+  }, [active, props.initialTarget]);
+
+  // Keep the last edits available to the existing draft recovery dialog if the
+  // window closes before SQLite acknowledges the new revision.
+  useEffect(() => {
+    function backup() {
+      const dirty = new Set(pending.current);
+      if (saving.current) dirty.add(saving.current);
+      for (const draft of dirty) {
+        writeRecovery({
+          draft,
+          cursor: {},
+          related: draft.related,
+          colors: [],
+        });
+      }
+    }
+    const stop = isTauri()
+      ? listen("study-flush", async () => {
+          setClosing(true);
+          try {
+            await flush();
+          } catch {
+            backup();
+          } finally {
+            await emit("study-flushed");
+          }
+        })
+      : undefined;
+    window.addEventListener("pagehide", backup);
+    return () => {
+      window.removeEventListener("pagehide", backup);
+      void stop?.then((fn) => fn());
     };
   }, []);
-  useEffect(() => {
-    if (active) void refresh();
-  }, [active]);
-  useEffect(() => {
-    if (!initialTarget) return;
-    setTarget(initialTarget.mode === "list" ? null : initialTarget);
-  }, [initialTarget?.requestId]);
 
-  async function run(action: () => Promise<void>) {
-    if (operation.current) return;
-    operation.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (reason) {
-      if (mounted.current) setError(errorMessage(reason));
-    } finally {
-      operation.current = false;
-      if (mounted.current) setBusy(false);
-    }
+  // Text input and batches of evaluations share one queue with direct board
+  // edits. Navigation and explicit saves wait for the latest revision.
+  function flush(): Promise<void> {
+    clearTimeout(timer.current);
+    if (autosaving.current) return autosaving.current;
+    if (!pending.current.size) return Promise.resolve();
+    const drain = async () => {
+      while (pending.current.size) {
+        const next = pending.current.values().next().value!;
+        saving.current = next;
+        pending.current.delete(next);
+        try {
+          const result = await saveStudy(next);
+          next.revision = result.revision;
+          next.updated_at_ms = result.updated_at_ms;
+          store((rows) =>
+            rows.map((row) =>
+              row.id === next.id
+                ? {
+                    ...row,
+                    revision: result.revision,
+                    metadata: {
+                      type: next.metadata.type,
+                      tags: next.metadata.tags,
+                    },
+                  }
+                : row,
+            ),
+          );
+        } catch (e) {
+          pending.current.add(next);
+          throw e;
+        } finally {
+          saving.current = null;
+        }
+      }
+    };
+    autosaving.current = drain().finally(() => {
+      autosaving.current = null;
+      mark(false);
+    });
+    return autosaving.current;
   }
-  async function importFiles() {
-    await run(async () => {
+  function annotate(n: Note, defer = false) {
+    if (pending.current.has(n) && !autosaving.current) warn("");
+    pending.current.add(n);
+    mark(true);
+    clearTimeout(timer.current);
+    const commit = () => void flush().catch((e) => warn(errorMessage(e)));
+    if (defer) timer.current = window.setTimeout(commit, 350);
+    else commit();
+  }
+  async function choose(entry: Entry) {
+    const request = ++sequence.current;
+    const doc = await loadStudy(entry);
+    if (request !== sequence.current) return;
+    selected.current = doc;
+    select(doc);
+  }
+  function importFiles() {
+    void run(async () => {
       const paths = await open({
         title: "Добавить знания из PGN",
         multiple: true,
         filters: [{ name: "PGN", extensions: ["pgn"] }],
       });
       if (!paths) return;
-      const failures: string[] = [];
-      const created: DocumentSummary[] = [];
+      const ids: string[] = [],
+        failures: string[] = [];
       for (const path of Array.isArray(paths) ? paths : [paths]) {
         try {
-          const value = await importKnowledgeFile(path);
-          created.push({ ...value, chapters: value.chapters.length });
-        } catch (reason) {
-          failures.push(errorMessage(reason));
+          ids.push((await importKnowledgeFile(path)).id);
+        } catch (e) {
+          failures.push(errorMessage(e));
         }
       }
-      if (!mounted.current) return;
-      await refresh();
-      if (created.length === 1 && !failures.length)
-        setTarget({ documentId: created[0].id, requestId: Date.now() });
-      if (failures.length) setError(failures.join("\n"));
+      await refresh(ids[0]);
+      if (failures.length) warn(failures.join("\n"));
     });
   }
-  async function exportFile(item: DocumentSummary) {
-    await run(async () => {
-      const path = await save({
-        title: "Сохранить знание",
-        defaultPath: `${item.title.replace(/[<>:"/\\|?*]+/g, "_") || "knowledge"}.pgn`,
-        filters: [{ name: "PGN", extensions: ["pgn"] }],
-      });
-      if (path) await exportKnowledgeFile(item.id, path, item.revision);
-    });
-  }
-  async function openGraph(item: DocumentSummary) {
-    await run(async () => {
-      const value = await loadDocument(item.id);
-      const chapter = value.chapters[0];
-      if (!chapter) throw new Error("В знании нет глав");
-      const position = await navigateDocument(
-        value.id,
-        chapter.id,
-        chapter.root.id,
-        value.revision,
-      );
-      if (
-        mounted.current &&
-        currentView.current.active &&
-        !currentView.current.target
-      )
-        onOpenGraph({
-          document_id: position.document_id,
-          revision: position.revision,
-          chapter_id: position.chapter_id,
-          node_id: position.node_id,
-          position_key: position.position_key,
-          fen: position.fen,
-          initial_fen: position.initial_fen,
-          path_uci: position.path_uci,
-        });
-    });
-  }
-  async function remove(item: DocumentSummary) {
-    await run(async () => {
-      await deleteKnowledge(item.id, item.revision);
-      try {
-        localStorage.removeItem(`chesspush.knowledge.draft.${item.id}`);
-      } catch {
-        /* SQLite owns the document; browser drafts are optional. */
-      }
-      if (!mounted.current) return;
-      setDeleteTarget(null);
-      await refresh();
-    });
-  }
-
-  const tags = [...new Set(documents.flatMap((item) => item.tags ?? []))].sort(
-    (a, b) => a.localeCompare(b, "ru"),
-  );
-  const effectiveTag = tags.includes(tag) ? tag : "";
-  const term = query.trim().toLocaleLowerCase();
-  const matching = documents.filter(
-    (item) =>
-      (kind === "all" || item.classification === kind) &&
-      (!effectiveTag || item.tags?.includes(effectiveTag)) &&
-      (!term ||
-        [item.title, ...(item.tags ?? [])].some((value) =>
-          value.toLocaleLowerCase().includes(term),
-        )),
-  );
-
-  if (target)
-    return (
-      <main
-        className="knowledge-library-editor"
-        aria-label="Рабочее пространство знания"
-      >
-        <KnowledgeEditor
-          key={
-            target.documentId
-              ? `${target.documentId}:${target.requestId ?? ""}`
-              : `new:${target.requestId ?? ""}`
-          }
-          active={active}
-          documentKind="study"
-          initialSide="both"
-          initialTitle={target.initialFen ? "Новая позиция" : "Новое знание"}
-          documentId={target.documentId}
-          initialFen={target.initialFen}
-          initialLinks={target.initialLinks}
-          initialChapterId={target.chapterId}
-          initialNodeId={target.nodeId}
-          initialPgnMode={target.mode === "import" ? "import" : undefined}
-          closeLabel="К знаниям"
-          onClose={() => {
-            setTarget(null);
-            void refresh();
-          }}
-          onNavigatePosition={onOpenGraph}
-          toolbar={(actions) => (
-            <KnowledgeRepertoireActions
-              actions={actions}
-              onOpenRepertoire={onOpenRepertoire}
-              onOpenSourceGame={onOpenSourceGame}
-            />
-          )}
-          onSaved={(value) => {
-            void refresh();
-            if (!target.documentId)
-              setTarget((previous) =>
-                previous ? { ...previous, documentId: value.id } : previous,
-              );
-          }}
-        />
-      </main>
-    );
-
   return (
-    <main className="knowledge-library" aria-label="Знания">
-      <header className="knowledge-library-heading">
-        <h1>
-          Знания <span>{documents.length}</span>
-        </h1>
-        <button
-          disabled={busy || !isTauri()}
-          onClick={() => void importFiles()}
-        >
-          Добавить PGN
-        </button>
-        <button
-          className="primary"
-          disabled={busy || !isTauri()}
-          onClick={() => setTarget({ mode: "create", requestId: Date.now() })}
-        >
-          Создать знание
-        </button>
-      </header>
-      <div className="knowledge-library-filters">
-        <input
-          type="search"
-          aria-label="Поиск знаний"
-          placeholder="Название или тег"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setVisible(100);
-          }}
-        />
-        <select
-          aria-label="Тип знания"
-          value={kind}
-          onChange={(event) => {
-            setKind(event.target.value);
-            setVisible(100);
-          }}
-        >
-          <option value="all">Все типы</option>
-          <option value="position">Позиции</option>
-          <option value="theory">Теоретические заметки</option>
-        </select>
-        <select
-          aria-label="Фильтр по тегу"
-          value={effectiveTag}
-          onChange={(event) => {
-            setTag(event.target.value);
-            setVisible(100);
-          }}
-        >
-          <option value="">Все теги</option>
-          {tags.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-      </div>
+    <Active.Provider value={active && !closing}>
       {error && (
-        <div className="error knowledge-library-error" role="alert">
-          <span>{error}</span>
+        <div role="alert" className="notice line">
+          <span className="grow">{error}</span>
           <button
             onClick={() => {
-              setError("");
-              void refresh();
+              warn("");
+              const n = pending.current.values().next().value;
+              if (n) void annotate(n);
+              else void run(() => refresh());
             }}
           >
             Повторить
           </button>
+          <Tool icon="close" label="Закрыть ошибку" onClick={() => warn("")} />
         </div>
       )}
-      {busy && <p role="status">Обработка PGN…</p>}
-      {loading ? (
-        <p role="status">Загрузка знаний…</p>
-      ) : !matching.length ? (
-        <p className="knowledge-library-empty" role="status">
-          {documents.length ? "Ничего не найдено" : "Знаний нет"}
-        </p>
-      ) : (
-        <div className="knowledge-library-rows" aria-label="Список знаний">
-          {matching.slice(0, visible).map((item) => (
-            <article className="knowledge-library-row" key={item.id}>
-              <button
-                className="knowledge-library-open"
-                onClick={() =>
-                  setTarget({ documentId: item.id, requestId: Date.now() })
-                }
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="25"
-                  height="25"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  aria-hidden="true"
-                >
-                  <path d="M12 5C8 3 4 3 2 4v15c3-1 6-1 10 1 4-2 7-2 10-1V4c-2-1-6-1-10 1Zm0 0v15" />
-                </svg>
-                <span>
-                  <strong>{item.title}</strong>
-                  <span className="knowledge-library-kind">
-                    {classification(item)}
-                  </span>
-                </span>
-              </button>
-              <div className="knowledge-library-tags">
-                {item.tags?.map((value) => (
-                  <button
-                    key={value}
-                    onClick={() => {
-                      setTag(value);
-                      setVisible(100);
-                    }}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </div>
-              <span className="knowledge-library-chapters">
-                Глав: {item.chapters}
-              </span>
-              <time dateTime={new Date(item.updated_at_ms).toISOString()}>
-                {updated(item.updated_at_ms)}
-              </time>
-              <div className="knowledge-library-actions">
-                <button
-                  disabled={busy}
-                  aria-label={`Показать в графе: ${item.title}`}
-                  title="Показать в графе"
-                  onClick={() => void openGraph(item)}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="20"
-                    height="20"
-                    aria-hidden="true"
-                  >
-                    <path d="M7 12h4m4-6h-4v12h4M3 9h4v6H3zm12-6h6v6h-6zm0 12h6v6h-6z" />
-                  </svg>
-                </button>
-                <button
-                  disabled={busy}
-                  aria-label={`Экспорт PGN: ${item.title}`}
-                  title="Экспорт PGN"
-                  onClick={() => void exportFile(item)}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="20"
-                    height="20"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 3v12m-4-4 4 4 4-4M4 15v6h16v-6" />
-                  </svg>
-                </button>
-                <button
-                  disabled={busy}
-                  aria-label={`Удалить знание: ${item.title}`}
-                  title="Удалить знание"
-                  onClick={() => setDeleteTarget(item)}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="20"
-                    height="20"
-                    aria-hidden="true"
-                  >
-                    <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7M14 10v7" />
-                  </svg>
-                </button>
-              </div>
-            </article>
-          ))}
-          {matching.length > visible && (
-            <button
-              className="knowledge-library-more"
-              onClick={() => setVisible((value) => value + 100)}
-            >
-              Показать ещё
-            </button>
-          )}
-        </div>
-      )}
-      {deleteTarget && (
-        <DeleteKnowledgeDialog
-          item={deleteTarget}
-          busy={busy}
-          onCancel={() => setDeleteTarget(null)}
-          onDelete={() => void remove(deleteTarget)}
+      {ready ? (
+        <Studio
+          active={active && !closing}
+          notes={entries}
+          item={item}
+          colors={colors}
+          target={target}
+          choose={choose}
+          refresh={refresh}
+          run={run}
+          busy={busy || closing}
+          writing={writing}
+          error={error}
+          importFiles={importFiles}
+          warn={warn}
+          annotate={annotate}
+          actions={(pos, close, controls) =>
+            item && (
+              <Actions
+                {...props}
+                item={item}
+                pos={pos}
+                controls={controls}
+                close={close}
+                busy={busy || writing}
+                run={run}
+                refresh={refresh}
+                importFiles={importFiles}
+              />
+            )
+          }
         />
+      ) : (
+        active && !error && <div role="status">Загрузка знаний…</div>
       )}
-    </main>
+    </Active.Provider>
   );
 }
 
-function DeleteKnowledgeDialog({
+function Actions({
   item,
+  pos,
+  controls,
+  close,
   busy,
-  onCancel,
-  onDelete,
-}: {
-  item: DocumentSummary;
+  run,
+  refresh,
+  importFiles,
+  onOpenGraph,
+  onPractice,
+  onOpenSourceGame,
+  onOpenRepertoire,
+}: Props & {
+  item: Note;
+  controls: ReactNode;
+  pos: Position | null;
+  close: () => void;
   busy: boolean;
-  onCancel: () => void;
-  onDelete: () => void;
+  run: (task: () => Promise<void>) => void;
+  refresh: () => Promise<void>;
+  importFiles: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [removing, remove] = useState(false);
+  const [navigation, set] = useState<DocumentNavigation | null>(null);
+  const [error, warn] = useState("");
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    dialog.current?.showModal();
+    if (!pos) return;
+    let stale = false;
+    void navigateDocument(item.id, pos.c.id, pos.node.id, item.revision)
+      .then((value) => {
+        if (!stale) set(value);
+      })
+      .catch((e) => {
+        if (!stale) warn(errorMessage(e));
+      });
     return () => {
-      dialog.current?.close();
-      previous?.focus();
+      stale = true;
     };
-  }, []);
+  }, [item.id, item.revision, pos?.c.id, pos?.node.id]);
   return (
-    <dialog
-      ref={dialog}
-      className="knowledge-delete-dialog"
-      aria-labelledby="knowledge-delete-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onCancel();
-      }}
-    >
-      <h2 id="knowledge-delete-title">Удалить знание?</h2>
-      <p>{item.title}</p>
-      {item.attachment_active && (
-        <p>Знание также будет убрано из репертуара.</p>
+    <Modal title={removing ? "Удалить знание?" : "Действия"} close={close}>
+      {removing ? (
+        <>
+          <p>{item.title}</p>
+          {!!(item.metadata.repertoire_attachment as { active?: boolean })
+            ?.active && <p>Знание также будет убрано из репертуара.</p>}
+          <div className="line end">
+            <button onClick={close}>Отмена</button>
+            <button
+              className="red"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  close();
+                  await deleteKnowledge(item.id, item.revision);
+                  clearRecovery(item);
+                  await refresh();
+                })
+              }
+            >
+              Удалить
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="study-actions">
+          {error && <div role="alert">{error}</div>}
+          {controls}
+          {pos && (
+            <>
+              <button
+                disabled={busy || !navigation}
+                onClick={() => {
+                  close();
+                  onOpenGraph(navigation!);
+                }}
+              >
+                Показать в графе
+              </button>
+              {onPractice && (
+                <button
+                  disabled={busy || !navigation}
+                  onClick={() => {
+                    close();
+                    onPractice({
+                      exercises: [
+                        { source: sourceFor(navigation!), mode: "calculation" },
+                      ],
+                    });
+                  }}
+                >
+                  Расчёт
+                </button>
+              )}
+              <KnowledgeRepertoireActions
+                actions={{
+                  document: item,
+                  navigation,
+                  busy: busy || !navigation,
+                  commit: (action) =>
+                    run(async () => {
+                      if (!navigation) return;
+                      close();
+                      const updated = await action(item, navigation);
+                      if (updated) await refresh();
+                    }),
+                }}
+                onOpenRepertoire={onOpenRepertoire}
+                onOpenSourceGame={onOpenSourceGame}
+              />
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    close();
+                    const path = await save({
+                      title: "Сохранить знание",
+                      defaultPath: `${item.title.replace(/[<>:"/\\|?*]+/g, "_")}.pgn`,
+                      filters: [{ name: "PGN", extensions: ["pgn"] }],
+                    });
+                    if (path)
+                      await exportKnowledgeFile(item.id, path, item.revision);
+                  })
+                }
+              >
+                Экспорт PGN
+              </button>
+            </>
+          )}
+          <button
+            disabled={busy}
+            onClick={() => {
+              close();
+              importFiles();
+            }}
+          >
+            <Icon name="folder" />
+            Добавить PGN
+          </button>
+          <button disabled={busy} className="red" onClick={() => remove(true)}>
+            <Icon name="bin" />
+            Удалить знание
+          </button>
+        </div>
       )}
-      <div>
-        <button disabled={busy} autoFocus onClick={onCancel}>
-          Отмена
-        </button>
-        <button className="danger" disabled={busy} onClick={onDelete}>
-          Удалить
-        </button>
-      </div>
-    </dialog>
+    </Modal>
   );
 }

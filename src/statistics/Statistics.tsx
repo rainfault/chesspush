@@ -18,11 +18,14 @@ import type { ReviewTarget } from "../review/api";
 import { BoardView } from "./BoardView";
 import { getGame, requestSync, type Filter, type GameDetail } from "./api";
 import {
-  getOpeningSummary,
-  type OpeningSummary,
+  getOpeningTables,
+  openingId,
+  openingTitle,
+  type Summaries,
   type OpeningSummaryRow,
 } from "./openingSummary";
 import { OpeningTables } from "./OpeningTables";
+import { icon, Side } from "./ResultsBar";
 import "./statistics.css";
 import "./simpleStatistics.css";
 
@@ -103,10 +106,9 @@ export function Statistics({
   const [tab, setTab] = useState<Section>(() => sectionOf(initialSection));
   const [filter, setFilter] = useState<Filter>(savedFilter);
   const color = filter.color === "black" ? "black" : "white";
-  const [snapshot, setSnapshot] = useState<{
-    white: OpeningSummary;
-    black: OpeningSummary;
-  } | null>(null);
+  const [snapshot, setSnapshot] = useState<Summaries | null>(null);
+  const [both, setBoth] = useState(true);
+  const [period, setPeriod] = useState(0);
   const [snapshotKey, setSnapshotKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -126,7 +128,11 @@ export function Statistics({
   contextCallback.current = onContextChange;
   const positionHandledCallback = useRef(onPositionRequestHandled);
   positionHandledCallback.current = onPositionRequestHandled;
-  const queryKey = JSON.stringify([filter.account_id ?? null]);
+  const queryKey = JSON.stringify([
+    filter.account_id ?? null,
+    filter.speed,
+    filter.since_ms,
+  ]);
   const summaries = snapshotKey === queryKey ? snapshot : null;
   const summary = summaries?.[color] ?? null;
   const accountId = filter.account_id ?? summary?.selected_account_id ?? null;
@@ -153,6 +159,7 @@ export function Statistics({
   useEffect(() => {
     if (openPositionRequest) {
       setTab("graph");
+      setPeriod(0);
       setOpeningSelection(null);
       setFilter((previous) => ({
         account_id: previous.account_id,
@@ -192,13 +199,14 @@ export function Statistics({
     if (!active || !isTauri()) return;
     let disposed = false;
     setLoading(true);
-    void Promise.all([
-      getOpeningSummary(filter.account_id ?? null, "white"),
-      getOpeningSummary(filter.account_id ?? null, "black"),
-    ])
-      .then(([white, black]) => {
+    void getOpeningTables({
+      account_id: filter.account_id,
+      speed: filter.speed,
+      since_ms: filter.since_ms,
+    })
+      .then((tables) => {
         if (!disposed) {
-          setSnapshot({ white, black });
+          setSnapshot(tables);
           setSnapshotKey(queryKey);
           setError("");
         }
@@ -229,6 +237,7 @@ export function Statistics({
       if (accountId && payload.account_id !== accountId) return;
       gameRequest.current++;
       setDetail(null);
+      setPeriod(0);
       setOpeningSelection(null);
       setFilter((previous) => ({
         account_id: previous.account_id,
@@ -328,47 +337,44 @@ export function Statistics({
       label: section === "graph" ? "Граф партий" : "Дебюты",
     });
   }
-  function chooseColor(next: "white" | "black") {
-    if (next === color) return;
+  function changeCohort(next: Filter) {
     setOpeningSelection(null);
-    setFilter({
-      account_id: filter.account_id,
-      color: next,
-      variant: "standard",
+    setFilter((previous) => ({
+      ...previous,
+      ...next,
+      position_key: undefined,
       line: [],
-    });
+    }));
     closeGame(false);
+  }
+  function chooseColor(next: "white" | "black" | "") {
+    if (tab === "openings") setBoth(!next);
+    if (next && next !== color) changeCohort({ color: next });
   }
   function openOpening(row: OpeningSummaryRow) {
     setOpeningSelection({ eco: row.eco, name: row.name, color: row.color });
     setFilter((previous) => ({
       ...previous,
       color: row.color,
-      line: [],
+      line: row.graph_line ?? [],
       position_key: undefined,
     }));
     navigate("graph");
   }
-  const openingName = openingSelection
-    ? [openingSelection.eco, openingSelection.name ?? "Дебют не определён"]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
-  const graphGameIds = openingSelection
-    ? (summary?.rows.find(
-        (row) =>
-          row.eco === openingSelection.eco &&
-          row.name === openingSelection.name,
-      )?.game_ids ?? [])
-    : undefined;
+  const selectionId = openingSelection ? openingId(openingSelection) : "";
+  const group = summary?.rows.find((row) => openingId(row) === selectionId);
+  const shownSide = tab === "openings" && both ? "" : color;
   return (
     <main
-      className="statistics simple-statistics"
+      className={
+        "statistics simple-statistics" + (detail ? " with-detail" : "")
+      }
       hidden={!active}
       aria-busy={loading}
     >
       {!detail && (
         <div className="simple-statistics-toolbar">
+          <h1>Статистика</h1>
           <div className="stats-tabs" role="tablist" aria-label="Статистика">
             {(
               [
@@ -393,13 +399,7 @@ export function Statistics({
                 aria-label="Аккаунт статистики"
                 value={accountId ?? ""}
                 onChange={(event) => {
-                  setOpeningSelection(null);
-                  setFilter({
-                    account_id: event.target.value,
-                    color,
-                    variant: "standard",
-                    line: [],
-                  });
+                  changeCohort({ account_id: event.target.value });
                 }}
               >
                 {summary.accounts.map((item) => (
@@ -409,25 +409,64 @@ export function Statistics({
                 ))}
               </select>
             )}
-            {tab === "graph" && (
-              <div className="simple-statistics-side" aria-label="Цвет фигур">
+            <select
+              aria-label="Период"
+              value={period}
+              onChange={(e) => {
+                const days = Number(e.target.value);
+                setPeriod(days);
+                changeCohort({
+                  since_ms: days ? Date.now() - days * 86400000 : undefined,
+                });
+              }}
+            >
+              <option value={0}>Всё время</option>
+              {[7, 30, 90, 365].map((days) => (
+                <option key={days} value={days}>
+                  {days} дней
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Контроль"
+              value={filter.speed ?? ""}
+              onChange={(e) =>
+                changeCohort({ speed: e.target.value || undefined })
+              }
+            >
+              <option value="">Все контроли</option>
+              <option value="ultraBullet">Ультрапуля</option>
+              <option value="bullet">Пуля</option>
+              <option value="blitz">Блиц</option>
+              <option value="rapid">Рапид</option>
+              <option value="classical">Классика</option>
+              <option value="correspondence">По переписке</option>
+            </select>
+            <div className="simple-statistics-side" aria-label="Цвет фигур">
+              {tab === "openings" && (
                 <button
-                  className={color === "white" ? "selected" : ""}
-                  aria-pressed={color === "white"}
-                  onClick={() => chooseColor("white")}
+                  aria-pressed={!shownSide}
+                  onClick={() => chooseColor("")}
                 >
-                  Белыми
+                  Оба цвета
                 </button>
+              )}
+              {(["white", "black"] as const).map((side, i) => (
                 <button
-                  className={color === "black" ? "selected" : ""}
-                  aria-pressed={color === "black"}
-                  onClick={() => chooseColor("black")}
+                  key={side}
+                  aria-label={i ? "Чёрными" : "Белыми"}
+                  title={i ? "Чёрными" : "Белыми"}
+                  aria-pressed={shownSide === side}
+                  onClick={() => chooseColor(side)}
                 >
-                  Чёрными
+                  <Side color={side} />
+                  <span>{i ? "Чёрными" : "Белыми"}</span>
                 </button>
-              </div>
-            )}
+              ))}
+            </div>
             <button
+              aria-label="Обновить"
+              title="Обновить"
               disabled={
                 busy || loading || account.status !== "connected" || !isTauri()
               }
@@ -438,7 +477,7 @@ export function Statistics({
                   .catch((reason) => setError(errorMessage(reason)));
               }}
             >
-              Обновить
+              {icon("Reload", 18)}
             </button>
           </div>
         </div>
@@ -476,8 +515,12 @@ export function Statistics({
         </div>
       ) : (
         <>
-          {tab === "openings" && !detail && (
+          <div
+            className="statistics-content"
+            hidden={tab !== "openings" || !!detail}
+          >
             <OpeningTables
+              side={both ? "" : color}
               summaries={summaries}
               loading={loading}
               busy={busy}
@@ -485,49 +528,63 @@ export function Statistics({
               onOpenOpening={openOpening}
               contextKey={queryKey}
             />
-          )}
+          </div>
 
           {tab === "graph" && (
-            <div hidden={Boolean(detail)}>
-              {openingName && (
-                <div className="simple-opening-selection">
-                  <span>{openingName}</span>
-                  <button
-                    onClick={() => {
-                      setOpeningSelection(null);
-                      setFilter({
-                        account_id: accountId,
-                        color,
-                        variant: "standard",
-                        line: [],
-                      });
-                    }}
-                  >
-                    Все дебюты
-                  </button>
-                </div>
-              )}
+            <div className="statistics-content" hidden={Boolean(detail)}>
               <Suspense
                 fallback={<div className="stats-empty">Загрузка графа…</div>}
               >
                 {summary ? (
                   <GameGraph
+                    openingSelector={
+                      <select
+                        aria-label="Дебют графа"
+                        value={selectionId}
+                        onChange={(e) => {
+                          const row = summary.rows.find(
+                            (r) => openingId(r) === e.target.value,
+                          );
+                          if (row) openOpening(row);
+                          else changeCohort({});
+                        }}
+                      >
+                        <option value="">
+                          Все дебюты · {summary.total_games}
+                        </option>
+                        {openingSelection && !group && (
+                          <option value={selectionId}>
+                            {openingTitle(openingSelection)} · 0
+                          </option>
+                        )}
+                        {summary.rows.map((r) => (
+                          <option key={openingId(r)} value={openingId(r)}>
+                            {r.eco} {openingTitle(r)} · {r.games}
+                          </option>
+                        ))}
+                      </select>
+                    }
+                    grouped={!!openingSelection}
                     filter={{
                       ...filter,
                       color,
                       account_id: accountId,
-                      game_ids: graphGameIds,
+                      game_ids: openingSelection
+                        ? (group?.game_ids ?? [])
+                        : undefined,
                     }}
                     generation={String(generation)}
                     onOpenGame={
                       onOpenGameReview
-                        ? (gameId, ply) =>
+                        ? (gameId, ply, revision, sourceAccount) =>
                             onOpenGameReview({
                               gameId,
                               ply,
-                              accountId: accountId ?? undefined,
+                              revision,
+                              accountId: sourceAccount,
                             })
-                        : openGame
+                        : (id, ply, _revision, sourceAccount) =>
+                            void openGame(id, ply, undefined, sourceAccount)
                     }
                     onOpenRepertoire={onOpenRepertoire}
                     onOpenKnowledge={onOpenKnowledge}

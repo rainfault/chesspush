@@ -28,6 +28,7 @@ export const profileUiKey = (key: string) =>
     "chesspush.repertoire.side",
     "chesspush.repertoire.context",
     "chesspush.practice.filters.v1",
+    "chesspush.appearance.v1",
   ].includes(key) ||
   key.startsWith("chesspush.knowledge.draft.") ||
   key.startsWith("chesspush.knowledge.orphan.") ||

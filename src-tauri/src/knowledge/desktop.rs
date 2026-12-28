@@ -9,6 +9,70 @@ use tauri::{Emitter, Manager};
 fn database(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<Arc<StatisticsRuntime>>().database.clone()
 }
+
+async fn study_task<T: Send + 'static>(
+    app: tauri::AppHandle,
+    task: impl FnOnce(&Connection) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let activity = command_activity(&app)?;
+    let path = database(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _activity = activity;
+        task(&storage::open(&path)?)
+    })
+    .await
+    .map_err(|_| error("Ошибка библиотеки знаний"))?
+}
+
+#[tauri::command]
+pub async fn study_library(app: tauri::AppHandle) -> Result<study::Library, AppError> {
+    study_task(app, study::library).await
+}
+#[tauri::command]
+pub async fn study_search(app: tauri::AppHandle, query: String) -> Result<Vec<String>, AppError> {
+    study_task(app, move |conn| study::search(conn, &query)).await
+}
+#[tauri::command]
+pub async fn study_prepare(
+    pgn: Option<String>,
+    fen: Option<String>,
+    links: Vec<KnowledgeLink>,
+) -> Result<Vec<Chapter>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || study::prepare(pgn, fen, links))
+        .await
+        .map_err(|_| error("Не удалось открыть главу"))?
+}
+#[tauri::command]
+pub async fn study_export(draft: study::Draft, path: Option<String>) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pgn = study::export(draft)?;
+        if let Some(path) = path {
+            write_pgn(std::path::Path::new(&path), &pgn)?;
+        }
+        Ok(pgn)
+    })
+    .await
+    .map_err(|_| error("Не удалось подготовить PGN"))?
+}
+#[derive(Serialize)]
+pub struct SavedStudy {
+    id: String,
+    revision: i64,
+    updated_at_ms: i64,
+}
+#[tauri::command]
+pub async fn study_save(
+    app: tauri::AppHandle,
+    draft: study::Draft,
+) -> Result<SavedStudy, AppError> {
+    let saved = study_task(app.clone(), move |conn| study::save(conn, draft)).await?;
+    let _ = app.emit("knowledge-updated", ());
+    Ok(SavedStudy {
+        id: saved.id,
+        revision: saved.revision,
+        updated_at_ms: saved.updated_at_ms,
+    })
+}
 #[tauri::command]
 pub async fn knowledge_tag_suggestions(
     app: tauri::AppHandle,

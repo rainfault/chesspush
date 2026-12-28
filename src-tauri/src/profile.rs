@@ -178,6 +178,7 @@ fn validate_ui(state: UiState) -> Result<UiState, AppError> {
                 | "chesspush.repertoire.side"
                 | "chesspush.repertoire.context"
                 | "chesspush.practice.filters.v1"
+                | "chesspush.appearance.v1"
         ) || key.starts_with("chesspush.knowledge.draft.")
             || key.starts_with("chesspush.knowledge.orphan.")
             || key.starts_with("chesspush.training.");

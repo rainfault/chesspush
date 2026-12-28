@@ -135,6 +135,45 @@ pub async fn knowledge_use_repertoire(
     .map_err(|_| AppError::new("game_review", "Не удалось подключить знание к репертуару"))?
 }
 #[tauri::command]
+pub async fn game_review_edit(
+    app: tauri::AppHandle,
+    request: game_review::studio::Change,
+) -> Result<KnowledgeDocument, AppError> {
+    let activity = command_activity(&app)?;
+    let path = app.state::<Arc<StatisticsRuntime>>().database.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _activity = activity;
+        let doc = game_review::studio::edit(&storage::open(&path)?, request)?;
+        let _ = app.emit("game-review-updated", ());
+        Ok(doc)
+    })
+    .await
+    .map_err(|_| AppError::new("game_review", "Не удалось сохранить разбор"))?
+}
+#[tauri::command]
+pub async fn game_review_compare(
+    app: tauri::AppHandle,
+    document_id: String,
+    revision: i64,
+    request_id: String,
+    progress: tauri::ipc::Channel<serde_json::Value>,
+) -> Result<game_review::studio::Comparison, AppError> {
+    search(app, request_id, move |conn, cancel| {
+        game_review::studio::compare(
+            conn,
+            &document_id,
+            revision,
+            cancel,
+            |name, evidence, done, total| {
+                let _ = progress.send(
+                    serde_json::json!({"name":name,"position":evidence,"done":done,"total":total}),
+                );
+            },
+        )
+    })
+    .await
+}
+#[tauri::command]
 pub async fn game_review_evaluate(
     app: tauri::AppHandle,
     document_id: String,
@@ -143,6 +182,18 @@ pub async fn game_review_evaluate(
     node_id: String,
     request_id: String,
 ) -> Result<game_review::LiveEvaluation, AppError> {
+    search(app, request_id, move |conn, cancel| {
+        game_review::evaluate(conn, &document_id, revision, &chapter_id, &node_id, cancel)
+    })
+    .await
+}
+async fn search<T: Send + 'static>(
+    app: tauri::AppHandle,
+    request_id: String,
+    run: impl FnOnce(&rusqlite::Connection, &mut dyn FnMut() -> bool) -> Result<T, AppError>
+    + Send
+    + 'static,
+) -> Result<T, AppError> {
     if request_id.is_empty() || request_id.len() > 100 {
         return Err(AppError::new("validation", "Некорректный запрос анализа"));
     }
@@ -170,14 +221,9 @@ pub async fn game_review_evaluate(
             if cancel.load(Ordering::Relaxed) || runtime.shutdown.load(Ordering::Relaxed) {
                 return Err(AppError::new("cancelled", "Анализ отменён"));
             }
-            game_review::evaluate(
-                &storage::open(&runtime.database)?,
-                &document_id,
-                revision,
-                &chapter_id,
-                &node_id,
-                || cancel.load(Ordering::Relaxed) || runtime.shutdown.load(Ordering::Relaxed),
-            )
+            run(&storage::open(&runtime.database)?, &mut || {
+                cancel.load(Ordering::Relaxed) || runtime.shutdown.load(Ordering::Relaxed)
+            })
         })();
         if let Ok(mut job) = LIVE_JOB.lock()
             && job.as_ref().is_some_and(|job| job.id == request_id)

@@ -66,6 +66,7 @@ async function checked(command, args, options) {
 await mkdir(".qa", { recursive: true });
 const directory = await mkdtemp(join(root, ".qa", "game-graph-native-")),
   data = join(directory, "data");
+const legacy = process.argv.includes("--legacy");
 await mkdir(data, { recursive: true });
 const seeded = await checked(
   "cargo",
@@ -79,6 +80,7 @@ const seeded = await checked(
     "--",
     data,
     "--with-cycle",
+    ...(legacy ? [] : ["--review-pages"]),
   ],
   { cwd: root, windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 },
 );
@@ -147,7 +149,11 @@ for (const phase of ["first", "persist"]) {
     if (!ready) throw new Error("Native WebView2 not ready");
     const result = await checked(
       process.execPath,
-      ["tests/product-graph-native.mjs"],
+      [
+        legacy
+          ? "tests/product-graph-native.mjs"
+          : "tests/statistics-explorer-native.mjs",
+      ],
       {
         cwd: root,
         env,

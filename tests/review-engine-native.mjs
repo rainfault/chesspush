@@ -229,6 +229,14 @@ try {
     .locator(`[data-game-id="${source.game_id}"]`)
     .getByRole("button")
     .click();
+  await expect(page.locator(".review-ui")).not.toContainText("Stockfish");
+  for (let i = 0; i < 6; i++) await page.locator(".review-ui .advance").click();
+  await page.locator(".review-ui .finish").click();
+  await expect(page.locator(".review-ui .plot")).toBeVisible();
+  await expect(page.locator(".review-ui .engine-status")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Дерево вариантов", exact: true })
+    .click();
   await expect(
     page.getByRole("region", { name: "Редактор разбора партии", exact: true }),
   ).toBeVisible();

@@ -5,6 +5,7 @@ import { readFile, writeFile, mkdir, stat } from "node:fs/promises";
 import { resolve, join, sep, dirname, basename } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { DatabaseSync } from "node:sqlite";
 const expect = baseExpect.configure({ timeout: 20_000 });
 const data = process.env.CHESSPUSH_TEST_DATA,
   endpoint = process.env.CHESSPUSH_TEST_CDP;
@@ -137,9 +138,35 @@ try {
       pgn: "1. e4 {Сохранённый план. [%cal Ge2e4]} e5 (1... c5) *",
     },
   });
+  // The retired 1.4 UI cannot create attempts. Seed the old rows only in this
+  // disposable DB and verify that the profile archive restores them verbatim.
+  function legacyHistory(attempt, grade) {
+    const db = new DatabaseSync(join(data, "chesspush.sqlite3"), {
+      readOnly: !attempt,
+    });
+    try {
+      if (attempt)
+        db.prepare(
+          "INSERT INTO knowledge_card_reviews(attempt_id,document_id,revision,grade,reviewed_at_ms) VALUES(?,?,?,?,?)",
+        ).run(attempt, document.id, document.revision, grade, Date.now());
+      return db
+        .prepare(
+          "SELECT attempt_id,revision,grade,reviewed_at_ms FROM knowledge_card_reviews WHERE document_id=? ORDER BY id",
+        )
+        .all(document.id);
+    } finally {
+      db.close();
+    }
+  }
+  const history = legacyHistory("before", 1);
+  expect(history).toHaveLength(1);
   await page.evaluate(
     ({ id }) => {
       localStorage.setItem("chesspush.repertoire.side", "white");
+      localStorage.setItem(
+        "chesspush.appearance.v1",
+        JSON.stringify({ board: "maple.jpg", pieces: "chessnut" }),
+      );
       localStorage.setItem(
         `chesspush.knowledge.draft.${id}`,
         "Сохранённый черновик",
@@ -177,6 +204,7 @@ try {
     path: join(artifacts, "profile-backup-settings.png"),
     fullPage: true,
   });
+  expect(legacyHistory("after", 2)).toHaveLength(2);
   await native("knowledge_apply", {
     documentId: document.id,
     expectedRevision: document.revision,
@@ -194,6 +222,7 @@ try {
   await page.evaluate(
     ({ id }) => {
       localStorage.setItem("chesspush.repertoire.side", "black");
+      localStorage.removeItem("chesspush.appearance.v1");
       localStorage.setItem(
         `chesspush.knowledge.draft.${id}`,
         "Более новый черновик",
@@ -290,8 +319,11 @@ try {
   });
   expect(loaded.revision).toBe(document.revision);
   expect(loaded.chapters).toEqual(document.chapters);
+  expect(legacyHistory()).toEqual(history);
   expect(loaded.metadata.tags ?? []).toEqual([]);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-board", "maple.jpg");
+  await expect(page.locator("html")).toHaveAttribute("data-pieces", "chessnut");
   const ui = await page.evaluate(
     ({ id }) => ({
       side: localStorage.getItem("chesspush.repertoire.side"),
@@ -345,10 +377,8 @@ try {
   ).catch(() => {});
   throw error;
 } finally {
-  // The shared harness owns the original PID. Close the restarted descendant
-  // through Tauri so this disposable native profile cannot outlive the test.
-  if (restarted && page && !page.isClosed())
-    await native("plugin:window|close", { label: "main" }).catch(() => {});
+  // The shared harness owns the original PID. Disconnect from the restarted
+  // WebView before closing its window: an IPC reply can hang during shutdown.
   await browser.close().catch(() => {});
   // A restarted descendant inherits the harness pipes. Reap only the process
   // named by this disposable profile, after checking its executable identity.
@@ -363,7 +393,7 @@ try {
         [
           "-NoProfile",
           "-Command",
-          `$profileTestProcess=Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if($profileTestProcess){if($profileTestProcess.Path -ne '${expected}'){throw 'Unexpected test process identity'}; [void]$profileTestProcess.CloseMainWindow(); if(-not $profileTestProcess.WaitForExit(10000)){$profileTestProcess.Kill($true); $profileTestProcess.WaitForExit()}}`,
+          `$profileTestProcess=Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if($profileTestProcess){if($profileTestProcess.Path -ne '${expected}'){throw 'Unexpected test process identity'}; [void]$profileTestProcess.CloseMainWindow(); if(-not $profileTestProcess.WaitForExit(10000)){$profileTestProcess.Kill(); $profileTestProcess.WaitForExit()}}`,
         ],
         { windowsHide: true },
       );

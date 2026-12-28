@@ -25,7 +25,24 @@ is preserved in [licenses/GPL-2.0.txt](licenses/GPL-2.0.txt).
 Chessground/chessops use GPL-3.0-or-later; the license text is preserved in
 [licenses/GPL-3.0.txt](licenses/GPL-3.0.txt). Corresponding source and upstream
 notices are available from the linked repositories and installed packages.
-The board checker pattern and application styles are authored CSS.
+The local gallery includes images from [Lichess lila, fa6614fc](https://github.com/lichess-org/lila/tree/fa6614fcd5bc8afdad24bf341dbc6686afa4208d/public).
+For totoy, two duplicate `style` attributes on each SVG root were merged for XML compatibility; all other images are unmodified.
+The 23 images in `public/lichess/board` are from `images/board` by the lila
+authors and pirouetti (AGPL-3.0-or-later); the classic green pattern is CSS.
+`public/lichess/piece` includes the following `piece` sets:
+
+- cburnett (Colin M. L. Burnett) and merida (Armando Hernandez Marroquin), GPL-2.0-or-later;
+  mpchess (Maxime Chupin), GPL-3.0-or-later.
+- chessnut (Alexis Luengas), Apache-2.0; celtic, fantasy and spatial
+  (Maurizio Monge), [MIT](licenses/CHESS-ART-MIT.txt).
+- letter (usolando), pirouetti (pirouetti) and pixel (therealqtpi), AGPL-3.0-or-later.
+- rhosgfx (RhosGFX), [CC0](https://creativecommons.org/publicdomain/zero/1.0/);
+  shapes (flugsio), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- firi (James Faure), kiwen-suwi (neverRare), papercut (Nikolay Anzarov)
+  and totoy (Kosal Sen), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Author links and original licensing notices are retained in
+[LILA-COPYING.md](public/lichess/licenses/LILA-COPYING.md).
 
 `public/openings.json` preserves 3,641 existing entries originally converted
 from the Qt-era TSV catalogue at tag `v0.1.0-alpha.1`. Its upstream is
@@ -72,6 +89,16 @@ The AGPL text is retained in `licenses/LILA-AGPL-3.0.txt`. The Rust adaptation,
 including missing-data and analysis-profile handling, was made on 2026-10-15.
 The metric method records these revisions; local Stockfish evidence does not
 promise identical values to a different Lichess cloud analysis.
+
+Knowledge studies include the unmodified `stockfish-18-asm.js` worker from
+`stockfish@18.0.0` (Stockfish.js 18 Lite ASM.JS, © 2026 Chess.com LLC,
+network by Linmiao Xu). [Contributors](licenses/STOCKFISH-AUTHORS.txt),
+[GNU GPL v3](licenses/GPL-3.0.txt), [corresponding source and build instructions](https://github.com/nmrugg/stockfish.js/tree/v18.0.0).
+The chart in `src/knowledge/study/analysisLine.ts` adapts the above Divider
+and Lichess accuracy equations. The engine arrows in `stockfish.ts` adapt
+[autoShape](https://github.com/lichess-org/lila/blob/master/ui/analyse/src/autoShape.ts)
+and [winningChances](https://github.com/lichess-org/lila/blob/master/ui/lib/src/ceval/winningChances.ts)
+from lila (AGPL-3.0-or-later, 2026-12-28).
 
 GameGraph uses [Cytoscape.js 3.34.3](https://js.cytoscape.org/), MIT.
 The full notice is retained in `licenses/CYTOSCAPE-MIT.txt`.

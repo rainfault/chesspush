@@ -14,13 +14,15 @@ export function EngineSettings() {
     syzygy_path: null,
   });
   const [busy, setBusy] = useState(false),
+    [loading, setLoading] = useState(isTauri),
     [error, setError] = useState(""),
     [identity, setIdentity] = useState("");
   useEffect(() => {
     if (isTauri())
       void invoke<EngineConfig>("statistics_engine_config")
         .then(setConfig)
-        .catch((e) => setError(errorMessage(e)));
+        .catch((e) => setError(errorMessage(e)))
+        .finally(() => setLoading(false));
   }, []);
   async function choose() {
     try {
@@ -59,6 +61,7 @@ export function EngineSettings() {
       setBusy(false);
     }
   }
+  if (loading) return <div role="status">Загрузка настроек Stockfish…</div>;
   return (
     <section className="engine-settings" aria-label="Stockfish">
       <h3>Stockfish</h3>

@@ -1,6 +1,7 @@
 import { StatisticsSettings } from "./statistics/StatisticsSettings";
 import { EngineSettings } from "./statistics/EngineSettings";
 import { ProfileSettings } from "./profile/ProfileSettings";
+import { AppearanceSettings } from "./chess/AppearanceSettings";
 import { useEffect, useRef, useState } from "react";
 import type { AccountStatus } from "./lichess";
 
@@ -184,17 +185,7 @@ export function Settings({
             </>
           )}
           {section === "appearance" && (
-            <label>
-              Тема
-              <select
-                aria-label="Тема"
-                value={theme}
-                onChange={(e) => onTheme(e.target.value)}
-              >
-                <option value="light">Светлая</option>
-                <option value="dark">Тёмная</option>
-              </select>
-            </label>
+            <AppearanceSettings theme={theme} onTheme={onTheme} />
           )}
           {section === "engine" && <EngineSettings />}
           {section === "statistics" && <StatisticsSettings />}

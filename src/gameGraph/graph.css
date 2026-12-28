@@ -1,420 +1,398 @@
-.game-graph {
-  min-width: 0;
+.game-graph,
+.graph-workspace {
+  height: 100%;
   outline: none;
+  min-width: 0;
 }
 .graph-workspace {
   display: grid;
-  grid-template-columns:
-    minmax(280px, min(44vw, 600px, calc(100dvh - 260px)))
-    minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: min(50%, calc(100dvh - 245px)) minmax(0, 1fr);
+  gap: var(--gutter);
 }
-.graph-board {
-  min-width: 0;
-}
-.graph-board .board-frame {
-  width: 100%;
-}
-.graph-board-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 4px 0;
-  align-items: center;
-}
-.graph-board-actions button {
-  min-height: 36px;
-  padding: 6px 10px;
-}
-.graph-board-actions button:last-child {
-  margin-left: auto;
-}
-.graph-board-actions .graph-create-knowledge {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--accent);
-}
-.graph-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 42px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-.graph-toolbar > span {
-  display: flex;
-  gap: 8px;
-}
-.graph-toolbar strong {
-  font-weight: 500;
-}
-.graph-knowledge-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.graph-knowledge-toggle input {
-  margin: 0 2px 0 0;
-}
+.graph-board,
 .graph-branches {
-  min-width: 0;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.graph-history {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  overflow: auto hidden;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  min-height: 48px;
-  scrollbar-width: thin;
-}
-.game-graph .history-node {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-height: 32px;
-  padding: 2px 6px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  font-size: 15px;
-  margin-right: 10px;
-}
-.game-graph .history-node:last-child {
-  margin-right: 0;
-}
-.history-node:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  width: 10px;
-  top: 50%;
-  left: 100%;
-  border-top: 1px solid var(--border);
-  pointer-events: none;
-}
-.game-graph .history-node[aria-current] {
-  background: var(--selected);
-  border-color: var(--accent);
-  box-shadow: inset 0 -2px var(--accent);
-}
-.history-move-number {
-  color: var(--secondary);
-  padding-left: 4px;
-}
-.graph-history .move-piece.cg-wrap,
-.graph-history .move-piece.cg-wrap piece {
-  width: 25px;
-  height: 25px;
-}
-.graph-history .move-piece.cg-wrap {
-  flex-basis: 25px;
-}
-.graph-scroll {
-  max-height: max(300px, calc(100dvh - 310px));
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.branch-diagram {
-  position: relative;
-  width: 100%;
-  min-height: 260px;
-  isolation: isolate;
-}
-.branch-connections {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: visible;
-  pointer-events: none;
-}
-.branch-connections > g > path {
-  fill: none;
-  stroke: var(--border);
-  stroke-width: 1.5;
-  transition: stroke 150ms ease;
-}
-.branch-connections marker path {
-  fill: var(--secondary);
-}
-.branch-connections > g > path.prepared {
-  stroke: var(--repertoire, var(--success));
-}
-.branch-connections > g > path.knowledge {
-  stroke: var(--accent);
-  stroke-dasharray: 3 3;
-}
-.branch-connections > g > path.active {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-.game-graph .branch-node {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  position: absolute;
-  width: 160px;
-  padding: 7px 8px;
-  border: 1px solid var(--control-border, var(--border));
-  background: var(--surface);
-  border-radius: 2px;
-  text-align: left;
-  color: var(--text);
-  transition:
-    border-color 150ms ease,
-    background 150ms ease,
-    box-shadow 150ms ease;
+  min-width: 0;
+  min-height: 0;
 }
-.branch-item {
-  display: contents;
+.graph-board {
+  gap: 10px;
 }
-.game-graph .branch-node.has-knowledge:not(.in-repertoire) {
-  border-left: 3px solid var(--accent);
+.graph-board select {
+  min-height: 40px;
+  font-size: 16px;
+  cursor: pointer;
+  text-overflow: ellipsis;
 }
-.game-graph .branch-node.has-knowledge .branch-move {
-  padding-right: 25px;
-}
-.game-graph .branch-node.knowledge-only {
-  border-style: dotted;
-}
-.branch-knowledge-mark {
-  position: absolute;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  color: var(--accent);
-  font-size: 12px;
-  border-radius: 2px;
-}
-.branch-current-knowledge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  color: var(--accent);
-  font-size: 13px;
-}
-.game-graph button.branch-node:hover,
-.game-graph button.branch-node:focus-visible,
-.game-graph button.branch-node.piece-selected {
-  border-color: var(--accent);
-  background: var(--selected);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.game-graph .branch-current {
-  background: var(--selected);
-  border-color: var(--accent);
-  box-shadow: inset 3px 0 var(--accent);
-}
-.game-graph .branch-node.in-repertoire {
-  border-left: 4px solid var(--repertoire, var(--success));
-  padding-left: 9px;
-}
-.game-graph .branch-node.prepared-only {
-  border-style: dashed;
-}
-.branch-move {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 19px;
-  font-weight: 500;
-  min-height: 26px;
-  white-space: nowrap;
-  font-family: var(--font-moves, var(--font));
-}
-.move-piece.cg-wrap {
-  position: relative;
-  display: inline-block;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  border-radius: 50%;
-  background-color: var(--board-light);
-}
-.move-piece.cg-wrap piece {
-  width: 26px;
-  height: 26px;
-  position: absolute;
-  background-size: contain;
-  background-repeat: no-repeat;
-}
-.branch-prepared-mark {
-  margin-left: auto;
-  color: var(--repertoire, var(--success));
-  font-size: 15px;
-}
-.branch-counts {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.branch-counts strong {
-  font-weight: 500;
-}
-.branch-counts > span:last-child {
-  color: var(--secondary);
-}
-.branch-results {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 16px;
-}
-.branch-node[data-level="2"] .branch-results {
-  display: none;
-}
-.branch-result-bar {
-  display: flex;
+.graph-board .board-frame {
   flex-shrink: 0;
-  height: 3px;
-  background: var(--border);
-  border-radius: 2px;
-  overflow: hidden;
 }
-.branch-result-bar > i:nth-child(1) {
-  background: #629924;
-}
-.branch-result-bar > i:nth-child(2) {
-  background: #a0a0a0;
-}
-.branch-result-bar > i:nth-child(3) {
-  background: #c55a55;
-}
-.branch-hidden {
-  position: absolute;
-  width: 160px;
-  color: var(--secondary);
-  font-size: 13px;
-  text-align: center;
-}
-.graph-footer {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 20px;
-  font-size: 14px;
-  color: var(--secondary);
-}
-.graph-footer > button {
-  width: 100%;
-  padding: 9px;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-}
-.graph-footer > span {
-  padding: 4px 10px;
-}
-.graph-error {
-  padding: 12px;
-  color: var(--error);
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.graph-empty {
-  position: absolute;
-  width: 230px;
-  padding: 32px 0;
-  color: var(--secondary);
-}
-.graph-knowledge {
-  margin-top: 8px;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-}
-.graph-knowledge > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-  padding: 2px 10px;
-  background: var(--surface-muted);
-}
+.graph-board-actions,
+.graph-board-actions > div,
+.graph-board-actions button,
+.graph-toolbar,
+.graph-branches label,
+.branch-current,
+.branch-main,
+.branch-node,
+.branch-replies,
+.branch-reply,
+.branch-move,
+.branch-counts,
+.graph-branches header,
+.graph-evidence header > div,
 .graph-knowledge h3 {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 0;
-  font-size: 15px;
-  font-weight: 400;
 }
-.graph-knowledge h3 > span {
+.graph-board-actions {
+  gap: 10px;
+}
+.graph-board-actions > div {
+  margin-left: auto;
+  background: var(--surface);
+  box-shadow: var(--shade);
+  border-radius: var(--radius);
+}
+.graph-board-actions button {
+  justify-content: center;
+  gap: 8px;
+  min-width: 46px;
+  height: 40px;
+}
+.graph-board-actions .graph-create-knowledge {
   color: var(--accent);
+  font-weight: 500;
 }
-.graph-knowledge ul {
-  list-style: none;
+.graph-branches h3 {
+  font-size: 16px;
+  font-weight: 500;
   margin: 0;
-  padding: 0;
-  max-height: 164px;
-  overflow: auto;
 }
-.graph-knowledge li + li {
-  border-top: 1px solid var(--border);
+.graph-branches b {
+  font-weight: 550;
 }
-.graph-knowledge li > button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3px 12px;
-  padding: 9px 12px;
-  text-align: left;
-  border-radius: 0;
-}
-.graph-knowledge-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.graph-branches label {
+  gap: 6px;
   white-space: nowrap;
+  cursor: pointer;
+}
+.branch-current {
+  min-height: 52px;
+  gap: 18px;
+  padding: 0 18px;
+  font-size: 16px;
+}
+.branch-current .stat-bar {
+  flex: 1;
+  max-width: 270px;
+}
+.branch-current label {
+  margin-left: auto;
+  font-size: 14px;
+}
+.branch-counts {
+  gap: 7px;
+  white-space: nowrap;
+}
+.graph-history {
+  display: flex;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  overflow: auto;
+  max-height: 94px;
+  flex-wrap: wrap;
+  scrollbar-width: thin;
+  background: var(--surface-muted);
+}
+.graph-history button {
+  font: 17px/1.35 var(--font-moves);
+  padding: 4px 7px;
+  min-height: 30px;
+}
+.graph-history button:first-child {
+  color: var(--secondary);
+  font-size: 14px;
+}
+.graph-history button[aria-current] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 550;
+}
+.graph-toolbar {
+  min-height: 46px;
+  padding-inline: 18px;
+  gap: 18px;
+}
+.graph-toolbar h3 {
+  margin-right: auto;
+}
+.graph-scroll {
+  flex: 0 1 auto;
+  padding: 0 16px 14px 28px;
+  min-height: 64px;
+}
+.branch-item {
+  position: relative;
+  padding: 0 0 10px 15px;
+  border-left: 2px solid var(--rule);
+}
+.branch-item:last-child {
+  border-left-color: transparent;
+}
+.branch-item:before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 0;
+  width: 15px;
+  height: 22px;
+  border: solid var(--rule);
+  border-width: 0 0 2px 2px;
+  border-radius: 0 0 0 8px;
+}
+.branch-main {
+  background: var(--surface-muted);
+  border-radius: var(--radius);
+}
+.branch-main > .branch-node {
+  display: grid;
+  grid-template-columns:
+    minmax(84px, 1fr) minmax(88px, 1fr) minmax(52px, 1.7fr)
+    minmax(60px, 0.7fr);
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  min-height: 45px;
+  gap: 10px;
+  padding: 5px 12px;
+}
+.branch-node b {
+  text-align: right;
+}
+.branch-node:hover,
+.branch-node.piece-selected,
+.branch-node:focus-visible {
+  background: var(--selected);
+}
+.branch-move {
+  gap: 3px;
+  color: var(--accent);
+  font: 500 18px var(--font-moves);
+  white-space: nowrap;
+}
+.branch-prepared-mark {
+  color: var(--repertoire);
+  margin-left: 4px;
+}
+.branch-link {
+  color: var(--repertoire);
+  padding-inline: 7px;
+}
+.branch-knowledge-mark {
   color: var(--accent);
 }
-.graph-knowledge-type {
+.move-piece.cg-wrap,
+.move-piece.cg-wrap piece {
+  width: 26px;
+  height: 26px;
+  position: relative;
+  display: inline-block;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+[data-theme="dark"] .move-piece.cg-wrap {
+  background: #eee;
+  border-radius: 50%;
+}
+.branch-counts span,
+.branch-source {
+  color: var(--secondary);
+}
+.branch-counts span:before {
+  content: "· ";
+  margin-inline-end: 3px;
+}
+.branch-source {
+  grid-column: 2/-1;
+}
+.branch-replies {
+  flex-wrap: wrap;
+  margin-left: 15px;
+  gap: 5px;
+}
+.branch-reply {
+  border-left: 1px solid var(--border);
+}
+.branch-reply .branch-node {
+  gap: 10px;
+  min-height: 31px;
+  padding: 5px 10px;
+}
+.branch-reply .branch-move {
+  font: 15px var(--font-moves);
+  color: inherit;
+}
+.branch-reply .branch-counts,
+.branch-replies > button {
   color: var(--secondary);
   font-size: 13px;
 }
-.graph-knowledge-tags {
-  grid-column: 1 / -1;
-  overflow-wrap: anywhere;
-  font-size: 13px;
+.branch-replies button {
+  min-height: 30px;
+  padding-block: 4px;
 }
-.graph-repertoire-links {
+.graph-knowledge,
+.graph-evidence {
+  border-top: 1px solid var(--border);
+}
+.graph-knowledge {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 6px;
+  align-items: center;
+  column-gap: 12px;
+  max-height: 24%;
+  min-height: 46px;
+  padding: 3px 18px;
 }
-.graph-repertoire-links button {
-  font-size: 14px;
-  padding: 5px 8px;
-  color: var(--success);
+.graph-knowledge h3 {
+  gap: 8px;
 }
-@media (max-width: 1100px) {
+.graph-knowledge > button {
+  color: var(--accent);
+  padding: 4px 10px 4px 0;
+}
+.graph-knowledge > button span {
+  color: var(--secondary);
+}
+.graph-evidence {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 32%;
+  min-height: 130px;
+}
+.graph-branches header {
+  justify-content: space-between;
+  min-height: 42px;
+}
+.graph-evidence header {
+  padding-inline: 18px;
+}
+.graph-evidence header > div {
+  color: var(--secondary);
+  gap: 5px;
+}
+.graph-evidence-list {
+  flex: 1;
+}
+.graph-evidence-list :is(th, td) {
+  height: 39px;
+  padding: 3px 10px;
+}
+.graph-evidence-list :is(th, td):first-child {
+  padding-left: 18px;
+  color: var(--secondary);
+}
+.graph-evidence-list button span:last-child,
+.graph-evidence-list td:last-child {
+  color: var(--secondary);
+}
+.graph-evidence-list button .stat-side {
+  margin-right: 8px;
+}
+.ev-date,
+.ev-clock {
+  width: 113px;
+}
+.ev-result {
+  width: 15%;
+}
+.ev-arrow {
+  width: 38px;
+}
+.graph-empty {
+  padding: 18px 0;
+  color: var(--secondary);
+}
+.graph-error {
+  color: var(--error);
+  padding-inline: 16px;
+}
+@media (max-width: 1170px) {
   .graph-workspace {
-    gap: 16px;
-    grid-template-columns: minmax(280px, 52%) minmax(0, 1fr);
+    grid-template-columns: min(46%, calc(100dvh - 245px)) minmax(0, 1fr);
+  }
+  .graph-scroll {
+    padding-inline: 16px 10px;
+  }
+  .branch-main > .branch-node {
+    padding-inline: 6px;
+    gap: 6px;
+    grid-template-columns: 86px 84px 1fr 55px;
+  }
+  .branch-move {
+    font-size: 16px;
+  }
+  .branch-counts {
+    gap: 5px;
+  }
+  .branch-link {
+    padding: 4px;
+  }
+  .branch-current,
+  .graph-toolbar {
+    padding-inline: 12px;
+    gap: 10px;
+  }
+  .ev-date {
+    width: 100px;
+  }
+  .ev-clock {
+    width: 86px;
+  }
+  .ev-arrow {
+    width: 25px;
+  }
+  .graph-evidence-list :is(th, td) {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .graph-evidence-list :is(th, td):first-child {
+    padding-left: 12px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .branch-connections > g > path,
-  .game-graph .branch-node {
-    transition: none;
+@media (max-width: 1050px), (max-height: 780px) {
+  .graph-board select {
+    font-size: 14px;
+  }
+  .graph-board-actions button {
+    min-width: 40px;
+    padding-inline: 8px;
+  }
+  .branch-current,
+  .graph-toolbar,
+  .graph-branches header {
+    min-height: 40px;
+  }
+  .graph-branches h3 {
+    font-size: 15px;
+  }
+  .graph-history {
+    padding: 5px 8px;
+    max-height: 74px;
+  }
+  .graph-history button {
+    font-size: 16px;
+  }
+  .branch-item {
+    padding-bottom: 6px;
+  }
+  .graph-branches label,
+  .branch-node {
+    font-size: 13px;
+  }
+  .graph-evidence-list :is(th, td) {
+    height: 35px;
   }
 }

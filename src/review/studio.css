@@ -1,0 +1,2321 @@
+.review-ui {
+  font: 14px/1.46 var(--font);
+  color-scheme: light;
+  --background: hsl(37 10% 92%);
+  --top: #dbd7d1;
+  --surface: #fff;
+  --muted: #f5f5f5;
+  --hover: #ededed;
+  --selected: hsl(209 65% 92%);
+  --text: #4d4d4d;
+  --soft: #747474;
+  --faint: #939393;
+  --accent: hsl(209 77% 43%);
+  --button: hsl(209 77% 44%);
+  --success: #578821;
+  --warning: #c57900;
+  --error: #c33;
+  --border: #ddd;
+  --font: "Noto Sans", sans-serif;
+  --moves: Roboto, "Noto Sans", sans-serif;
+  --radius: 4px;
+  --shadow: 0 2px 5px #0002;
+  --popshadow: 0 6px 24px #0003;
+  --bar: 60px;
+}
+[data-theme="dark"] .review-ui {
+  color-scheme: dark;
+  --background: #161512;
+  --top: #2e2a24;
+  --surface: #262421;
+  --muted: #302e2b;
+  --hover: #393733;
+  --selected: #29465c;
+  --text: #c3c1bf;
+  --soft: #aaa;
+  --faint: #999;
+  --accent: #64b0f3;
+  --button: #1d74be;
+  --success: #92bb52;
+  --warning: #e7a73d;
+  --error: #ed6767;
+  --border: #45423e;
+  --shadow: 0 2px 6px #0004;
+}
+.review-ui * {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--soft) 34%, transparent) transparent;
+}
+.review-ui button,
+.review-ui input,
+.review-ui select,
+.review-ui textarea {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+.review-ui input,
+.review-ui select,
+.review-ui textarea,
+.review-ui .find,
+.review-ui .date > button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  outline: none;
+  width: 100%;
+  padding: 9px 10px;
+}
+.review-ui input:focus,
+.review-ui select:focus,
+.review-ui textarea:focus,
+.review-ui .find:focus-within,
+.review-ui .date.opened > button {
+  border-color: var(--accent);
+}
+.review-ui textarea {
+  resize: vertical;
+  display: block;
+}
+.review-ui button {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: center;
+  line-height: 1.35;
+}
+.review-ui button:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.review-ui button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.review-ui button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.review-ui i {
+  font-family: lichess !important;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1;
+  display: inline-block;
+  vertical-align: -0.07em;
+}
+.review-ui strong,
+.review-ui b {
+  font-weight: 600;
+}
+.review-ui h1,
+.review-ui h2,
+.review-ui h3,
+.review-ui h4,
+.review-ui p {
+  margin: 0;
+}
+.review-ui h1,
+.review-ui h2 {
+  font-weight: 400;
+  letter-spacing: -0.6px;
+  font-size: 28px;
+}
+.review-ui h2 {
+  font-size: 23px;
+}
+.review-ui h3 {
+  font-size: 16px;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.review-ui h4 {
+  font-size: 14px;
+  font-weight: 550;
+}
+.review-ui .line,
+.review-ui .row2,
+.review-ui .row2 > span,
+.review-ui .tabbar,
+.review-ui .list-header,
+.review-ui .filters,
+.review-ui .find,
+.review-ui .tags,
+.review-ui .versus,
+.review-ui .players > div,
+.review-ui .navbtns,
+.review-ui .toolhead,
+.review-ui .axis,
+.review-ui footer,
+.review-ui .cardtitle,
+.review-ui .cardstats span,
+.review-ui .numbers,
+.review-ui .autosave,
+.review-ui .meta,
+.review-ui .smallrow,
+.review-ui .kbsource,
+.review-ui .toast {
+  display: flex;
+  align-items: center;
+}
+.review-ui .square {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+.review-ui .pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  padding: 5px;
+  background: var(--surface);
+  box-shadow: var(--popshadow);
+  border-radius: var(--radius);
+  z-index: 3;
+}
+.review-ui .clickaway {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+}
+.review-ui .here,
+.review-ui button.here:hover {
+  background: var(--selected);
+  color: var(--accent);
+}
+.review-ui .line,
+.review-ui .row2,
+.review-ui .versus,
+.review-ui .toolhead,
+.review-ui .axis,
+.review-ui .cardtitle,
+.review-ui .cardstats span {
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-ui .row2 > span,
+.review-ui .smallrow,
+.review-ui .meta,
+.review-ui .autosave {
+  gap: 7px;
+}
+.review-ui .pgn,
+.review-ui .score,
+.review-ui .pair,
+.review-ui .time,
+.review-ui .linepieces,
+.review-ui .branch,
+.review-ui .toolhead > strong,
+.review-ui .meter output,
+.review-ui .clock,
+.review-ui .numbers strong {
+  font-family: var(--moves);
+  font-variant-numeric: tabular-nums;
+}
+.review-ui .paper {
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.review-ui .secondary {
+  border: 1px solid var(--border);
+  background: var(--muted);
+}
+.review-ui .action,
+.review-ui .secondary {
+  padding: 10px 14px;
+  min-height: 40px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.review-ui .action {
+  background: var(--button);
+  color: white;
+  box-shadow: 0 2px 2px #0001;
+}
+.review-ui button.action:not(:disabled):hover {
+  background: color-mix(in srgb, var(--button), #000 12%);
+  color: white;
+}
+.review-ui .full {
+  width: 100%;
+}
+.review-ui .link {
+  color: var(--accent);
+}
+.review-ui .faded,
+.review-ui .time,
+.review-ui .meta,
+.review-ui .autosave,
+.review-ui .smallrow,
+.review-ui .players span,
+.review-ui .empty,
+.review-ui .meter .row2:last-child,
+.review-ui .axis,
+.review-ui .vs > div > span,
+.review-ui .numbers,
+.review-ui .appnote {
+  color: var(--soft);
+}
+.review-ui .g {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+}
+.review-ui .tags {
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.review-ui .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  background: #fff0b4;
+  color: #70551d;
+  border-radius: 5px;
+  line-height: 1.4;
+  font-size: 13px;
+  padding: 3px 9px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+[data-theme="dark"] .review-ui .tag {
+  background: #ecdda0;
+  color: #513e12;
+}
+.review-ui button.tag:hover {
+  background: #ffe489 !important;
+  color: #60410d !important;
+}
+.review-ui .add {
+  font-size: 13px;
+  color: var(--soft);
+  border: 1px dashed var(--border);
+  padding: 2px 8px;
+  line-height: 1.4;
+}
+.review-ui .disc {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid #999;
+  background: white;
+  flex-shrink: 0;
+}
+.review-ui .disc.black {
+  background: #343432;
+  border-color: #343432;
+}
+[data-theme="dark"] .review-ui .disc.black {
+  background: #121212;
+  border-color: #999;
+}
+.review-ui .players {
+  display: grid;
+  gap: 2px;
+}
+.review-ui .players > div {
+  gap: 8px;
+}
+.review-ui .players span {
+  font-size: 13px;
+}
+.review-ui .eco {
+  display: inline-block;
+  color: var(--soft);
+  font: 14px var(--moves);
+  padding-right: 8px;
+}
+.app-workspace:has(> .game-review-page:not([hidden]) .review-library) {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.game-review-page:has(.review-library),
+.review-ui:has(> .review-library),
+.review-ui .review-library {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.review-ui .review-library {
+  width: min(1280px, 95vw);
+  margin: 0 auto;
+  padding: 12px 0 10px;
+}
+.review-ui .detail {
+  width: min(1280px, 95vw);
+  margin: 18px auto 36px;
+}
+.review-ui .list-header {
+  gap: 40px;
+  margin: 0 0 12px;
+}
+.review-ui .autosave {
+  margin-left: auto;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.review-ui .tabbar {
+  gap: 4px;
+}
+.review-ui .tabbar button {
+  padding: 12px 18px;
+  white-space: nowrap;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.review-ui .tabbar button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 550;
+}
+.review-ui .tabbar b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.review-ui .filters {
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.review-ui .filters select,
+.review-ui .date,
+.review-ui .find {
+  width: 150px;
+  box-shadow: 0 1px 2px #0001;
+  border-radius: var(--radius);
+}
+.review-ui .find {
+  flex: 1;
+  position: relative;
+  padding: 0 4px 0 13px;
+  min-width: 195px;
+  color: var(--soft);
+  height: 42px;
+}
+.review-ui .find input {
+  flex: 1;
+  border: 0;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+.review-ui .find.opened,
+.review-ui .date.opened {
+  z-index: 5;
+}
+.review-ui .filters select {
+  height: 42px;
+}
+.review-ui .date {
+  width: 259px;
+  position: relative;
+}
+.review-ui .date > button {
+  height: 42px;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+.review-ui .calendar {
+  padding: 16px;
+  width: 342px;
+}
+.review-ui .dates {
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.review-ui label {
+  display: grid;
+  gap: 7px;
+  font-weight: 500;
+}
+.review-ui label input,
+.review-ui label textarea {
+  font-weight: 400;
+}
+.review-ui .results {
+  left: 0;
+  right: auto;
+  padding: 0;
+  width: 715px;
+  display: grid;
+  grid-template-columns: 1fr 235px;
+  color: var(--text);
+  overflow: hidden;
+}
+.review-ui .results h4 {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+}
+.review-ui .entries {
+  overflow: auto;
+  height: 365px;
+}
+.review-ui .entries button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 66px 1fr 28px;
+  text-align: left;
+  min-height: 50px;
+  padding: 10px 14px;
+  gap: 6px;
+  border-radius: 0;
+}
+.review-ui .entries b {
+  justify-self: center;
+  font-weight: 400;
+  color: var(--soft);
+}
+.review-ui .entries p {
+  padding: 18px;
+}
+.review-ui .results aside {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--muted);
+  border-left: 1px solid var(--border);
+}
+.review-ui .results .pgn {
+  font-size: 16px;
+  flex: 1;
+  overflow: auto;
+  max-height: 68px;
+}
+.review-ui .mini {
+  min-width: 0;
+  pointer-events: none;
+  width: 100%;
+}
+.review-ui .mini .board-frame {
+  box-shadow: none;
+  border-radius: 2px;
+}
+.review-ui .mini cg-board {
+  border-radius: 2px;
+}
+.review-ui .mini coords {
+  display: none !important;
+}
+.review-ui .table {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 43px;
+}
+.review-ui .table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--muted);
+  box-shadow:
+    0 -1px var(--muted),
+    0 1px var(--border);
+}
+.review-ui table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.review-ui th,
+.review-ui td {
+  padding: 6px 14px;
+  text-align: left;
+  font-weight: 400;
+}
+.review-ui th {
+  color: var(--soft);
+  background: var(--muted);
+  font-weight: 500;
+  height: 43px;
+  white-space: nowrap;
+}
+.review-ui th i {
+  margin-left: 6px;
+}
+.review-ui td:nth-child(1),
+.review-ui td:nth-child(4),
+.review-ui td:last-child {
+  white-space: nowrap;
+}
+.review-ui td:nth-child(3) {
+  font-weight: 650;
+}
+.review-ui td:nth-child(5) {
+  width: 24%;
+}
+.review-ui td:nth-child(6) {
+  width: 21%;
+}
+.review-ui td:last-child button {
+  padding: 8px 0;
+  font-weight: 500;
+}
+.review-ui td:last-child,
+.review-ui th:last-child {
+  width: 142px;
+}
+.review-ui th:first-child,
+.review-ui td:first-child {
+  padding-left: 22px;
+}
+.review-ui tbody tr,
+.review-ui .reviewed {
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  cursor: pointer;
+}
+.review-ui tbody tr:hover,
+.review-ui .reviewed:hover {
+  background: var(--muted);
+}
+.review-ui .time {
+  display: block;
+  font-size: 13px;
+}
+.review-ui .time-icon {
+  display: inline-block;
+  width: 26px;
+  color: var(--soft);
+}
+.review-ui .opname {
+  line-height: 1.4;
+}
+.review-ui .empty {
+  padding: 65px;
+  text-align: center;
+}
+.review-ui .empty h2 {
+  font-weight: 400;
+  margin-bottom: 15px;
+}
+.review-ui .reviewed {
+  display: grid;
+  gap: 24px;
+  padding: 11px 26px;
+  grid-template-columns: 114px 1.6fr 1fr auto;
+  align-items: center;
+}
+.review-ui .reviewed:first-child {
+  border-top: 0;
+}
+.review-ui .reviewed .cardtext {
+  display: grid;
+  gap: 7px;
+}
+.review-ui .reviewed .versus,
+.review-ui .reviewed .players {
+  display: flex;
+  gap: 15px;
+  justify-content: start;
+  align-items: center;
+  font-size: 16px;
+}
+.review-ui .reviewed .players span {
+  display: none;
+}
+.review-ui .reviewed .cardstats {
+  display: grid;
+  gap: 10px;
+  max-width: 258px;
+}
+.review-ui .cardstats span {
+  justify-content: start;
+  gap: 11px;
+}
+.review-ui .cardstats i {
+  width: 16px;
+  color: var(--soft);
+}
+.review-ui .cardstats b {
+  margin-left: auto;
+}
+.review-ui .back {
+  color: var(--soft);
+  justify-content: start;
+  align-self: flex-start;
+  padding: 8px 3px;
+}
+.review-ui .versus > strong {
+  font: 500 19px var(--moves);
+}
+.review-ui .tiny i,
+.review-ui .star.on i,
+.review-ui .cardlayout section h3 i {
+  color: var(--warning);
+}
+.review-ui .navbtns {
+  background: var(--surface);
+  box-shadow: 0 1px 3px #0001;
+  border-radius: var(--radius);
+}
+.review-ui .navbtns button {
+  width: clamp(40px, 3.5vw, 56px);
+  height: 39px;
+}
+.review-ui .notation {
+  flex: 1;
+  min-height: 96px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.review-ui .pair {
+  display: grid;
+  grid-template-columns: 40px 1fr 1fr;
+  align-items: stretch;
+  font-size: 18px;
+}
+.review-ui .pair > span {
+  background: var(--muted);
+  font-size: 15px;
+  color: var(--soft);
+  display: grid;
+  place-items: center;
+}
+.review-ui .pair button {
+  font-weight: 500;
+  font-size: inherit;
+  justify-content: space-between;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 0;
+}
+.review-ui .pair button[aria-current] {
+  background: var(--selected);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.review-ui .pair .g {
+  margin-left: 2px;
+}
+.review-ui .pair > strong {
+  padding: 5px 10px;
+}
+.review-ui .tiny {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 400;
+}
+.review-ui .tiny em {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 100%;
+}
+.review-ui .toolhead > strong {
+  font-size: 20px;
+  white-space: nowrap;
+}
+.review-ui .star {
+  font-size: 14px;
+  padding: 6px;
+}
+.review-ui .star.on {
+  font-weight: 550;
+}
+.review-ui .star.on i {
+  font-size: 19px !important;
+}
+.review-ui .glyphs {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.review-ui .glyphs button {
+  padding: 5px;
+  font: 600 20px var(--moves);
+  border-radius: 0;
+  border-right: 1px solid var(--border);
+  min-height: 38px;
+}
+.review-ui .glyphs button:last-child {
+  border: 0;
+}
+.review-ui .glyphs .g {
+  pointer-events: none;
+}
+.review-ui .glyphs button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--selected);
+}
+.review-ui .linepieces {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.review-ui .linepieces button {
+  border: 1px solid var(--border);
+  font-size: 16px;
+  font-weight: 500;
+  padding: 7px 10px;
+}
+.review-ui .meter {
+  margin: 3px 0;
+  padding: 13px 0 12px;
+  border-block: 1px solid var(--border);
+  font-size: 14px;
+}
+.review-ui .meter output {
+  font-size: 22px;
+  color: var(--accent);
+  font-weight: 500;
+}
+.review-ui .scale {
+  position: relative;
+  margin: 14px 10px 8px;
+  height: 18px;
+}
+.review-ui .track {
+  position: absolute;
+  inset: 4px -1px;
+  background: linear-gradient(
+    90deg,
+    #30302e 0%,
+    #555 32%,
+    #aaa 50%,
+    #e0e0e0 69%,
+    #fff
+  );
+  border: 1px solid #888;
+  border-radius: 6px;
+}
+.review-ui .scale .zero {
+  background: var(--soft);
+  width: 1px;
+  height: 20px;
+  position: absolute;
+  left: 50%;
+  top: -1px;
+}
+.review-ui .scale input {
+  position: absolute;
+  appearance: none;
+  background: none;
+  left: -9px;
+  width: calc(100% + 18px);
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  cursor: pointer;
+}
+.review-ui .scale input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px #0007;
+}
+.review-ui .scale em {
+  position: absolute;
+  top: -4px;
+  height: 24px;
+  width: 4px;
+  background: var(--success);
+  outline: 1px solid var(--surface);
+}
+.review-ui .axis button {
+  padding: 1px 0;
+  width: 24px;
+  opacity: 1;
+  font: 14px var(--moves);
+}
+.review-ui .meter .row2:last-child {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.review-ui .steps button,
+.review-ui .steps > div {
+  display: grid;
+  grid-template-columns: 1.22fr 0.8fr 1fr;
+  align-items: center;
+  text-align: left;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 9px;
+  border-radius: 0;
+}
+.review-ui .steps button {
+  font: 16px var(--moves);
+  border-bottom: 1px solid var(--muted);
+}
+.review-ui .steps > div {
+  color: var(--soft);
+  font-size: 13px;
+  background: var(--muted);
+}
+.review-ui .steps .score {
+  font-size: 16px;
+  font-weight: 400;
+}
+.review-ui .steps button span:last-child {
+  color: var(--accent);
+}
+.review-ui dialog.modal {
+  border: 0;
+  color: var(--text);
+  margin: auto;
+}
+.review-ui .modal::backdrop {
+  background: #14110e65;
+}
+.review-ui .modal footer {
+  flex-wrap: wrap;
+}
+.review-ui .account {
+  width: auto;
+  max-width: 155px;
+}
+.review-ui .engine-status,
+.review-ui .outcome {
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.review-ui .engine-status {
+  flex-wrap: wrap;
+}
+.review-ui .outcome {
+  font: 500 17px var(--moves);
+  background: var(--muted);
+}
+.review-ui .names,
+.review-ui .who {
+  min-width: 0;
+}
+.review-ui .who strong,
+.review-ui .opname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-ui .opname {
+  max-width: clamp(155px, 18vw, 300px);
+}
+.review-ui .tag {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.review-ui .record p,
+.review-ui .mycomment p,
+.review-ui .pv p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review-ui .workspace .promotion button {
+  padding: 0;
+}
+@media (max-width: 1110px) {
+  .review-ui .list-header {
+    flex-wrap: wrap;
+  }
+  .review-ui .autosave {
+    display: none;
+  }
+}
+.review-ui .modal {
+  width: 455px;
+  max-height: calc(100dvh - var(--bar) - 25px);
+  overflow: auto;
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 22px 26px 24px;
+  box-shadow: 0 10px 48px #0004;
+}
+.review-ui .modal > div.line:first-child {
+  margin-bottom: 20px;
+}
+.review-ui footer {
+  gap: 12px;
+  justify-content: end;
+}
+.review-ui .modal footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.review-ui .tagdialog .tags {
+  gap: 8px;
+}
+.review-ui .tagdialog .tag {
+  padding: 5px 10px;
+  font-size: 14px;
+}
+.review-ui .tagdialog input {
+  margin: 16px 0 10px;
+}
+.review-ui .tagdialog .options {
+  margin: 6px 0;
+  max-height: 136px;
+  overflow: auto;
+}
+.review-ui .tagdialog .newtag {
+  justify-content: start;
+  width: 100%;
+  background: var(--muted);
+}
+.review-ui .knowledge {
+  width: min(710px, 96vw);
+}
+.review-ui .knowledge .tabbar {
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.review-ui .kbgrid {
+  display: grid;
+  grid-template-columns: 226px 1fr;
+  gap: 24px;
+}
+.review-ui .kbgrid .smallrow {
+  justify-content: center;
+  margin-top: 8px;
+}
+.review-ui .kbf {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.review-ui .kbf textarea {
+  resize: none;
+  height: 92px;
+}
+.review-ui .kbsource {
+  margin-top: 20px;
+  gap: 10px;
+  color: var(--soft);
+}
+.review-ui .toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 20px;
+  gap: 12px;
+  z-index: 301;
+  box-shadow: var(--popshadow);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.review-ui .detail {
+  width: min(1150px, 94vw);
+  margin-top: 9px;
+}
+.review-ui .detail > .line {
+  margin-bottom: 9px;
+}
+.review-ui .card {
+  padding: 24px 32px;
+}
+.review-ui .cardtitle {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+}
+.review-ui .cardtitle h1 {
+  margin-top: 6px;
+}
+.review-ui .cardtitle b {
+  font: 500 24px var(--moves);
+  margin-left: 16px;
+}
+.review-ui .cardlayout {
+  display: grid;
+  grid-template-columns: 43% 1fr;
+  gap: 32px;
+}
+.review-ui .cardlayout aside > .line {
+  margin: 9px 0;
+  font-size: 18px;
+}
+.review-ui .numbers {
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+}
+.review-ui .numbers strong {
+  display: block;
+  font-size: 23px;
+  line-height: 1.45;
+  font-weight: 450;
+  color: var(--text);
+}
+.review-ui .moments {
+  margin: 10px 0 14px;
+}
+.review-ui .moments button,
+.review-ui .momenthead {
+  display: grid;
+  text-align: left;
+  grid-template-columns: 1fr 0.55fr 1fr 2.3fr 18px;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+}
+.review-ui .moments button {
+  border-radius: 0;
+  border-bottom: 1px solid var(--muted);
+}
+.review-ui .moments button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-ui .momenthead {
+  font-size: 13px;
+  color: var(--soft);
+  background: var(--muted);
+}
+.review-ui .mycomment {
+  padding: 10px 16px 15px;
+  background: var(--muted);
+  border-radius: 4px;
+}
+.review-ui .mycomment p,
+.review-ui .mycomment .pgn {
+  margin: 4px 0 9px;
+}
+.review-ui .mycomment .pgn {
+  font-size: 16px;
+  font-weight: 500;
+}
+.review-ui .conclusion {
+  margin-top: 15px;
+  font-size: 15px;
+}
+.review-ui .conclusion textarea {
+  font-size: 14px;
+  height: 90px;
+  resize: none;
+}
+@media (max-width: 1240px) {
+  .review-ui .filters select {
+    width: 130px;
+  }
+  .review-ui th,
+  .review-ui td {
+    padding-inline: 10px;
+  }
+  .review-ui .reviewed {
+    gap: 14px;
+  }
+}
+@media (max-width: 1120px) {
+  .review-ui .reviewed {
+    padding: 14px;
+    grid-template-columns: 100px 1.4fr 1fr auto;
+  }
+  .review-ui .filters select {
+    width: 116px;
+  }
+  .review-ui .list-header {
+    gap: 22px;
+  }
+  .review-ui .tabbar button {
+    padding-inline: 10px;
+  }
+  .review-ui .cardlayout {
+    grid-template-columns: 40% 1fr;
+  }
+  .review-ui .card {
+    padding: 20px;
+  }
+}
+@media (max-height: 830px), (max-width: 1160px) {
+  .review-ui .scale {
+    margin-top: 9px;
+  }
+  .review-ui .detail {
+    margin: 6px auto;
+  }
+  .review-ui .cardtitle {
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+  }
+  .review-ui .card {
+    padding: 16px 24px;
+  }
+  .review-ui .cardlayout {
+    grid-template-columns: min(41%, calc(100dvh - 340px)) 1fr;
+  }
+  .review-ui .numbers {
+    margin-bottom: 11px;
+    padding-bottom: 10px;
+  }
+  .review-ui .cardlayout .graph {
+    height: 76px;
+  }
+  .review-ui .moments button,
+  .review-ui .momenthead {
+    padding: 5px 10px;
+  }
+  .review-ui .moments {
+    margin-block: 7px;
+  }
+  .review-ui .mycomment {
+    padding: 6px 14px 10px;
+  }
+}
+@media (max-width: 1000px) {
+  .review-ui .aside-block {
+    padding: 9px;
+  }
+  .review-ui .autosave {
+    display: none;
+  }
+  .review-ui .filters {
+    gap: 6px;
+  }
+  .review-ui .date {
+    width: 230px;
+  }
+  .review-ui .filters select {
+    width: 106px;
+    padding-inline: 6px;
+  }
+  .review-ui .filters select:nth-of-type(2) {
+    width: 130px;
+  }
+  .review-ui td:nth-child(6),
+  .review-ui th:nth-child(6) {
+    display: none;
+  }
+  .review-ui .date > button {
+    font-size: 13px;
+  }
+  .review-ui .reviewed {
+    grid-template-columns: 110px 1.5fr 1fr;
+  }
+  .review-ui .reviewed > .link {
+    display: none;
+  }
+}
+.review-ui {
+  --mine: #176bb5;
+  --cpu: #51841e;
+  --brilliant: #078980;
+  --gold: #c17b00;
+}
+[data-theme="dark"] .review-ui {
+  --mine: #66b5fb;
+  --cpu: #9bc75a;
+  --brilliant: #58cfc1;
+  --gold: #edb34d;
+}
+.review-ui .g0 {
+  color: var(--error);
+}
+.review-ui .g1 {
+  color: #e47b13;
+}
+.review-ui .g2 {
+  color: var(--accent);
+}
+.review-ui .g3 {
+  color: var(--soft);
+}
+.review-ui .g4 {
+  color: var(--accent);
+}
+.review-ui .g5 {
+  color: var(--success);
+}
+.review-ui .g6 {
+  color: var(--brilliant);
+}
+.review-ui .review {
+  --gap: clamp(12px, 1.45vw, 23px);
+  --under: 52px;
+  --right: clamp(365px, 30vw, 465px);
+  --size: min(
+    900px,
+    calc(100dvh - var(--bar) - var(--under) - 34px),
+    calc(100% - var(--right) - var(--gap))
+  );
+  width: min(96vw, 1440px);
+  margin: 12px auto 16px;
+}
+.review-ui .reviewdesk {
+  display: grid;
+  grid-template-columns: var(--size) var(--right);
+  justify-content: center;
+  gap: var(--gap);
+  align-items: stretch;
+}
+.review-ui .workspace,
+.review-ui .movebox,
+.review-ui .record {
+  min-width: 0;
+  min-height: 0;
+}
+.review-ui .workspace {
+  position: relative;
+  align-self: start;
+}
+.review-ui .underboard,
+.review-ui .names,
+.review-ui .who,
+.review-ui .strip,
+.review-ui .grade-label,
+.review-ui .lineitem,
+.review-ui .pins,
+.review-ui .charthead,
+.review-ui .legend,
+.review-ui .legend button,
+.review-ui .score-row,
+.review-ui .score-row > span,
+.review-ui .plotbox,
+.review-ui .score-row b {
+  display: flex;
+  align-items: center;
+}
+.review-ui .underboard {
+  height: var(--under);
+  padding-top: 10px;
+  gap: 12px;
+  white-space: nowrap;
+}
+.review-ui .underboard .navbtns {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.review-ui .underboard .navbtns button {
+  width: clamp(44px, 4vw, 65px);
+}
+.review-ui .names {
+  gap: 11px;
+  color: var(--text);
+  font-size: 15px;
+}
+.review-ui .who {
+  gap: 7px;
+}
+.review-ui .who strong {
+  font-weight: 500;
+}
+.review-ui .movebox,
+.review-ui .record {
+  height: 0;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.review-ui .strip {
+  position: relative;
+  gap: 8px;
+  background: var(--muted);
+  padding: 6px 13px 7px 7px;
+  min-height: 52px;
+}
+.review-ui .strip h3 {
+  font-size: 17px;
+}
+.review-ui .strip .progress-link,
+.review-ui .strip > b {
+  margin-right: auto;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  padding: 6px;
+}
+.review-ui .strip > b {
+  color: var(--success);
+  margin-left: auto;
+  margin-right: 4px;
+}
+.review-ui .strip .progress-link:disabled {
+  opacity: 1;
+}
+.review-ui .thinprogress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--border);
+}
+.review-ui .thinprogress b {
+  display: block;
+  background: var(--accent);
+  height: 100%;
+}
+.review-ui .movebox .pair {
+  grid-template-columns: 12% 44% 44%;
+  font-size: 19px;
+}
+.review-ui .movebox .pair button,
+.review-ui .movebox .pair > strong {
+  padding: 6px 17px;
+  min-height: clamp(34px, 3.77dvh, 47px);
+}
+.review-ui .movebox .pair button:disabled {
+  opacity: 1;
+}
+.review-ui .movebox .pair > span {
+  font-size: 16px;
+}
+.review-ui .movebox .pair .g {
+  margin-left: 3px;
+}
+.review-ui .movebox .tiny {
+  gap: 10px;
+}
+.review-ui .calculating {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.review-ui .calculating span {
+  color: var(--soft);
+  font: 16px var(--moves);
+}
+.review-ui .cutoff .pair button {
+  cursor: default;
+}
+.review-ui .cutoff .pair:last-child {
+  border-bottom: 1px solid var(--muted);
+}
+.review-ui .concealed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px 4px;
+  flex-shrink: 0;
+  color: var(--soft);
+  background: var(--muted);
+  font-size: 14px;
+  border-top: 1px solid var(--border);
+}
+.review-ui .movebox .lineitem.added {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.review-ui .grading,
+.review-ui .notes,
+.review-ui .draft {
+  border-top: 1px solid var(--border);
+  padding: 14px 18px 18px;
+  flex-shrink: 0;
+  max-height: 78%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.review-ui .grading > *,
+.review-ui .notes > *,
+.review-ui .draft > * {
+  flex-shrink: 0;
+}
+.review-ui .grading .toolhead strong,
+.review-ui .draft .toolhead strong {
+  font-size: 21px;
+  font-weight: 500;
+}
+.review-ui .grading .star {
+  padding: 6px 3px;
+  gap: 8px;
+  color: var(--soft);
+}
+.review-ui .grading .star.on {
+  color: var(--text);
+}
+.review-ui .grading .glyphs button {
+  min-height: 44px;
+  font-size: 22px;
+}
+.review-ui .grading .glyphs button:hover {
+  background: var(--selected);
+}
+.review-ui .grade-label {
+  justify-content: space-between;
+  min-height: 30px;
+  color: var(--soft);
+  margin-block: -3px;
+}
+.review-ui .grade-label button {
+  font: 500 14px var(--font);
+  padding: 6px 3px 6px 10px;
+  color: var(--accent);
+}
+.review-ui .grade-label button[aria-expanded="true"] {
+  background: var(--selected);
+  padding-right: 8px;
+}
+.review-ui .grading .advance,
+.review-ui .grading .finish {
+  font-size: 15px;
+  height: 43px;
+}
+.review-ui .branches {
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+.review-ui .branches h4 {
+  font-size: 15px;
+  font-weight: 550;
+}
+.review-ui .branches .line {
+  margin-bottom: 4px;
+  min-height: 31px;
+}
+.review-ui .branches .addbranch {
+  padding: 6px 3px;
+  font-weight: 550;
+}
+.review-ui .lineitem {
+  padding: 10px 5px 10px 8px;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
+  font: 16px/1.4 var(--moves);
+  background: var(--muted);
+}
+.review-ui .lineitem + .lineitem {
+  margin-top: 3px;
+}
+.review-ui .lineitem > span,
+.review-ui .which button span b {
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 500;
+}
+.review-ui .lineitem > b {
+  font-weight: 500;
+}
+.review-ui .lineitem > strong {
+  margin-left: auto;
+  color: var(--mine);
+  font-weight: 550;
+}
+.review-ui .lineitem i {
+  color: var(--faint);
+  width: 19px;
+  text-align: center;
+}
+.review-ui .meter {
+  border-bottom: 0;
+  margin: 0;
+  padding: 10px 3px 4px;
+}
+.review-ui .meter .row2:first-child {
+  font-weight: 500;
+}
+.review-ui .meter output {
+  font-size: 21px;
+}
+.review-ui .notes {
+  gap: 15px;
+}
+.review-ui .notes h4 {
+  margin-bottom: 7px;
+  color: var(--soft);
+}
+.review-ui .notes textarea {
+  resize: none;
+  min-height: 84px;
+}
+.review-ui .draft .toolhead {
+  justify-content: start;
+}
+.review-ui .draft .toolhead span {
+  font-size: 16px;
+}
+.review-ui .draft .toolhead button {
+  margin-left: auto;
+}
+.review-ui .draft .toolhead strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 14px;
+  border-right: 1px solid var(--border);
+  margin-right: 6px;
+}
+.review-ui .draft .toolhead strong i,
+.review-ui .record i:first-child,
+.review-ui .legend button:last-child i,
+.review-ui .pins i,
+.review-ui .details h3 i {
+  color: var(--gold);
+}
+.review-ui .draft .linepieces {
+  align-items: center;
+}
+.review-ui .draft .linepieces button {
+  padding: 7px 6px;
+  border: 0;
+  background: var(--muted);
+}
+@media (max-width: 1160px) {
+  .review-ui .draft .linepieces button {
+    font-size: 15px;
+    padding-inline: 5px;
+  }
+}
+.review-ui .draft .linepieces button.here {
+  background: var(--selected);
+}
+.review-ui .draft .linepieces button:last-child {
+  margin-left: auto;
+}
+.review-ui .draft input[type="text"] {
+  font: 17px var(--moves);
+}
+.review-ui .draft .line .action {
+  flex: 1;
+}
+.review-ui .kbsource select {
+  width: auto;
+  flex: 1;
+  max-width: 60%;
+}
+.review-ui .card .mycomment button.pgn {
+  width: 100%;
+  justify-content: space-between;
+  padding: 5px 0;
+  margin: 0;
+}
+.review-ui .card .mycomment button.pgn b {
+  font-weight: 500;
+  color: var(--mine);
+}
+.review-ui .card .mycomment .tags {
+  margin-top: 7px;
+}
+.review-ui .after {
+  width: min(95vw, 1230px);
+  --size: min(43%, clamp(390px, calc(55dvh - 72px), 575px));
+  --under: 45px;
+  --gap: clamp(12px, 1.2vw, 22px);
+}
+.review-ui .after .reviewdesk {
+  grid-template-columns: var(--size) minmax(250px, 1fr) minmax(320px, 1.16fr);
+}
+.review-ui .after .names {
+  font-size: 14px;
+  gap: 6px;
+}
+.review-ui .after .who {
+  gap: 5px;
+}
+.review-ui .after .underboard {
+  gap: 5px;
+  padding-top: 8px;
+}
+.review-ui .after .navbtns button {
+  width: 38px;
+  height: 36px;
+}
+.review-ui .after .strip {
+  min-height: 46px;
+  padding-block: 4px;
+}
+.review-ui .after .pair {
+  font-size: 17px;
+}
+.review-ui .after .pair button,
+.review-ui .after .pair > strong {
+  padding: 4px 11px;
+  min-height: 30px;
+}
+.review-ui .after .pair > span {
+  font-size: 14px;
+}
+.review-ui .record {
+  padding: 0 17px 10px;
+  overflow: auto;
+  gap: 15px;
+}
+.review-ui .record > * {
+  flex-shrink: 0;
+}
+.review-ui .record > .line {
+  min-height: 46px;
+  padding: 0 16px;
+  margin: 0 -17px;
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.review-ui .record > .line h3 {
+  font: 500 19px var(--moves);
+  gap: 3px;
+}
+.review-ui .record > .line button,
+.review-ui .record .tobook {
+  padding: 8px 0;
+  font-weight: 500;
+}
+.review-ui .record .link i:first-child {
+  color: inherit;
+}
+.review-ui .record .pins {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.review-ui .pins button {
+  gap: 5px;
+  padding: 6px;
+  font: 500 15px var(--moves);
+}
+.review-ui .record p {
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.review-ui .record .addbranch,
+.review-ui .record .lineitem i {
+  display: none;
+}
+.review-ui .record .lineitem {
+  padding: 10px;
+}
+.review-ui .record .tobook {
+  align-self: start;
+  margin-top: auto;
+}
+.review-ui .analysisbox {
+  margin-top: var(--gap);
+  overflow: hidden;
+}
+.review-ui .charthead {
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+  padding: 0 13px;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+}
+.review-ui .charthead .tabbar button {
+  padding: 16px 14px 14px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.review-ui .legend {
+  gap: 20px;
+}
+.review-ui .legend button {
+  gap: 8px;
+  padding: 8px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.review-ui .legend button[aria-pressed="false"] {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.review-ui .legend button b {
+  font: 500 17px var(--moves);
+  min-width: 51px;
+  text-align: left;
+}
+.review-ui .mine,
+.review-ui .legend button.mine b,
+.review-ui .legend button.mine .stroke {
+  color: var(--mine);
+}
+.review-ui .cpu,
+.review-ui .legend button.cpu b,
+.review-ui .legend button.cpu .stroke {
+  color: var(--cpu);
+}
+.review-ui .stroke {
+  display: inline-block;
+  width: 30px;
+  height: 3px;
+  background: currentColor;
+  position: relative;
+}
+.review-ui .legend .mine .stroke:after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 2px solid currentColor;
+  background: var(--surface);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 100%;
+}
+.review-ui .plotbox {
+  padding: 22px 42px 72px 57px;
+  user-select: none;
+}
+.review-ui .plot {
+  position: relative;
+  height: clamp(165px, 19.5dvh, 270px);
+  width: 100%;
+  cursor: crosshair;
+}
+.review-ui .plot svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.review-ui .plot svg,
+.review-ui .plot > div,
+.review-ui .plot > .dot,
+.review-ui .plot > .xlabel {
+  pointer-events: none;
+}
+.review-ui .horizontal,
+.review-ui .vgrid,
+.review-ui .cursorline,
+.review-ui .hoverline,
+.review-ui .eventline {
+  position: absolute;
+}
+.review-ui .horizontal {
+  height: 1px;
+  background: color-mix(in srgb, var(--border), transparent 28%);
+  width: 100%;
+}
+.review-ui .horizontal.mid {
+  background: color-mix(in srgb, var(--soft), transparent 35%);
+}
+.review-ui .horizontal span,
+.review-ui .vgrid span,
+.review-ui .xlabel,
+.review-ui .event {
+  position: absolute;
+  font: 14px var(--moves);
+  color: var(--soft);
+}
+.review-ui .horizontal span {
+  right: calc(100% + 14px);
+  transform: translateY(-50%);
+}
+.review-ui .vgrid {
+  height: 100%;
+  width: 1px;
+  background: color-mix(in srgb, var(--border), transparent 48%);
+}
+.review-ui .vgrid span {
+  top: calc(100% + 9px);
+  transform: translateX(-50%);
+}
+.review-ui .cursorline,
+.review-ui .eventline,
+.review-ui .hoverline {
+  top: -5px;
+  bottom: -2px;
+  width: 1px;
+}
+.review-ui .cursorline {
+  background: var(--accent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent), transparent 91%);
+}
+.review-ui .eventline {
+  border-left: 1px dashed color-mix(in srgb, var(--gold), transparent 30%);
+  bottom: -4px;
+}
+.review-ui .hoverline {
+  background: var(--soft);
+  opacity: 0.7;
+}
+.review-ui .dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentColor;
+  background: var(--surface);
+  transform: translate(-50%, -50%);
+  border-radius: 100%;
+}
+.review-ui .dot.emphasis {
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px currentColor;
+}
+.review-ui .event {
+  bottom: -58px;
+  transform: translateX(-50%);
+  min-height: 28px;
+  min-width: 31px;
+  border-radius: 3px;
+  font-size: 17px;
+  font-weight: 600;
+  gap: 3px;
+  padding: 2px 3px;
+}
+.review-ui .event i {
+  color: var(--gold);
+}
+.review-ui .xlabel {
+  transform: translateX(-50%);
+  top: calc(100% + 5px);
+  background: var(--button);
+  color: white;
+  padding: 3px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.review-ui .xlabel.atfirst {
+  transform: translateX(-15%);
+}
+.review-ui .xlabel.atlast {
+  transform: translateX(-80%);
+}
+.review-ui .details {
+  border-top: 1px solid var(--border);
+  padding: 13px 24px;
+  display: grid;
+  grid-template-columns: 37% 1fr;
+  gap: 24px;
+}
+.review-ui .selected {
+  background: transparent;
+  color: inherit;
+}
+.review-ui .selected,
+.review-ui .pv {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+}
+.review-ui .pv {
+  border-left: 1px solid var(--border);
+  padding-left: 24px;
+}
+.review-ui .details .line {
+  min-height: 24px;
+}
+.review-ui .details h3 {
+  font-size: 16px;
+}
+.review-ui .details button {
+  padding: 3px 0;
+}
+.review-ui .score-row {
+  display: grid;
+  grid-template-columns: 1fr 0.64fr 1.25fr;
+  gap: 5px;
+  font-size: 14px;
+}
+.review-ui .score-row b {
+  font: 500 18px var(--moves);
+}
+.review-ui .score-row > span {
+  gap: 6px;
+}
+.review-ui .score-row .g {
+  font: 700 17px var(--moves);
+}
+.review-ui .pv .pgn,
+.review-ui .reply .pgn {
+  font: 500 17px/1.5 var(--moves);
+  justify-content: start;
+  text-align: left;
+  flex-wrap: wrap;
+}
+.review-ui .pv p {
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.review-ui .enlarged .analysisbox {
+  margin: 0;
+}
+.review-ui .enlarged .plot {
+  height: clamp(245px, calc(100dvh - 545px), 620px);
+}
+.review-ui .enlarged .plotbox {
+  padding-top: 36px;
+  padding-bottom: 84px;
+}
+.review-ui .enlarged .details {
+  padding: 22px 28px;
+  grid-template-columns: clamp(175px, 24dvh, 264px) 1fr 1.25fr;
+  gap: 32px;
+}
+.review-ui .enlarged .selected,
+.review-ui .enlarged .pv {
+  gap: 18px;
+}
+.review-ui .enlarged .pv p {
+  font-size: 16px;
+  line-height: 1.55;
+}
+.review-ui .enlarged .selected h3 {
+  font-size: 22px;
+}
+.review-ui .enlarged .pv h3 {
+  font-size: 18px;
+}
+.review-ui .enlarged .pv .pgn {
+  font-size: 20px;
+}
+.review-ui .enlarged .score-row {
+  font-size: 15px;
+}
+.review-ui .enlarged .score-row b {
+  font-size: 20px;
+}
+.review-ui .checks select {
+  width: auto;
+  background: transparent;
+  border: none;
+  font-size: 16px;
+  font-weight: 550;
+  margin-right: auto;
+}
+.review-ui .checks .charthead h3 {
+  margin-right: 8px;
+  font-weight: 500;
+}
+.review-ui .reviewlines {
+  display: grid;
+  grid-template-columns: 1.33fr 1fr 1fr;
+  gap: 22px;
+  padding: 21px;
+}
+.review-ui .which > div,
+.review-ui .which button {
+  display: grid;
+  grid-template-columns: 1fr 90px 78px;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 0;
+}
+.review-ui .which > div,
+.review-ui .checks .steps > div {
+  font-size: 13px;
+  background: var(--muted);
+  color: var(--soft);
+  padding: 9px 10px;
+}
+.review-ui .which button,
+.review-ui .checks .steps button {
+  font: 16px/1.4 var(--moves);
+  border-bottom: 1px solid var(--border);
+  padding: 11px 10px;
+}
+.review-ui .which button span {
+  display: flex;
+  gap: 9px;
+}
+.review-ui .which button span b {
+  padding-top: 1px;
+}
+.review-ui .which button strong {
+  font-weight: 500;
+}
+.review-ui .which .delta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 14px;
+  background: none;
+}
+.review-ui .which .delta b {
+  font-size: 16px;
+  color: var(--text);
+}
+.review-ui .reply {
+  border-left: 1px solid var(--border);
+  padding-left: 21px;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  line-height: 1.6;
+}
+.review-ui .reply button {
+  padding: 0;
+  gap: 5px;
+}
+.review-ui .reply .line {
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+}
+@media (max-width: 1160px) {
+  .review-ui .after {
+    --size: min(39.5%, clamp(335px, calc(55dvh - 72px), 540px));
+    width: 97vw;
+  }
+  .review-ui .after .reviewdesk {
+    grid-template-columns: var(--size) minmax(214px, 1fr) minmax(300px, 1.24fr);
+  }
+  .review-ui .after .names,
+  .review-ui .before .names {
+    font-size: 14px;
+  }
+  .review-ui .names .disc {
+    display: none;
+  }
+  .review-ui .record {
+    padding: 0 13px 8px;
+    gap: 10px;
+  }
+  .review-ui .record > .line {
+    margin-inline: -13px;
+    padding-inline: 13px;
+  }
+  .review-ui .pins button {
+    font-size: 14px;
+    padding: 5px;
+    gap: 3px;
+  }
+  .review-ui .charthead .tabbar button {
+    padding: 14px 8px;
+    font-size: 14px;
+  }
+  .review-ui .legend {
+    gap: 9px;
+  }
+  .review-ui .details {
+    grid-template-columns: 38% 1fr;
+    gap: 15px;
+    padding: 12px 15px;
+  }
+  .review-ui .pv,
+  .review-ui .reply {
+    padding-left: 15px;
+  }
+  .review-ui .reviewlines {
+    gap: 15px;
+    padding: 15px;
+    grid-template-columns: 1.35fr 1fr 1fr;
+  }
+  .review-ui .which > div,
+  .review-ui .which button {
+    grid-template-columns: 1fr 78px 64px;
+  }
+  .review-ui .checks .steps button,
+  .review-ui .which button,
+  .review-ui .reply .pgn {
+    font-size: 15px;
+  }
+  .review-ui .enlarged .details {
+    gap: 18px;
+    padding: 20px;
+    grid-template-columns: 180px 1fr 1fr;
+  }
+  .review-ui .enlarged .score-row {
+    font-size: 14px;
+  }
+}
+@media (max-height: 795px), (max-width: 980px) {
+  .review-ui .review {
+    --under: 44px;
+    margin-block: 7px 12px;
+    --gap: 13px;
+  }
+  .review-ui .before {
+    --size: min(
+      calc(100dvh - var(--bar) - 64px),
+      calc(100% - var(--right) - var(--gap))
+    );
+    --right: clamp(340px, 34vw, 402px);
+  }
+  .review-ui .underboard {
+    padding-top: 6px;
+    gap: 7px;
+  }
+  .review-ui .underboard .navbtns button {
+    height: 36px;
+    width: 39px;
+  }
+  .review-ui .grading,
+  .review-ui .draft,
+  .review-ui .notes {
+    padding: 9px 14px 13px;
+    gap: 8px;
+  }
+  .review-ui .grading .glyphs button {
+    min-height: 38px;
+    font-size: 20px;
+  }
+  .review-ui .grading .advance,
+  .review-ui .grading .finish {
+    height: 38px;
+    min-height: 37px;
+  }
+  .review-ui .meter {
+    padding-top: 6px;
+  }
+  .review-ui .meter .scale {
+    margin: 9px 10px 6px;
+  }
+  .review-ui .meter .row2:last-child {
+    margin-top: 6px;
+  }
+  .review-ui .grade-label {
+    min-height: 26px;
+  }
+  .review-ui .lineitem {
+    font-size: 15px;
+    padding-block: 7px;
+  }
+  .review-ui .strip {
+    min-height: 44px;
+    padding-block: 3px;
+  }
+  .review-ui .movebox .pair {
+    font-size: 17px;
+  }
+  .review-ui .movebox .pair button,
+  .review-ui .movebox .pair > strong {
+    padding: 4px 12px;
+    min-height: 31px;
+  }
+  .review-ui .after .names {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .review-ui .after .names .disc {
+    display: none;
+  }
+  .review-ui .after .navbtns button {
+    width: 32px;
+  }
+  .review-ui .after .pair button,
+  .review-ui .after .pair > strong {
+    padding: 3px 9px;
+    min-height: 28px;
+  }
+  .review-ui .record {
+    gap: 9px;
+  }
+  .review-ui .record .lineitem {
+    padding: 8px;
+  }
+  .review-ui .record p {
+    font-size: 14px;
+  }
+  .review-ui .plotbox {
+    padding: 16px 31px 66px 48px;
+  }
+  .review-ui .plot {
+    height: 155px;
+  }
+  .review-ui .charthead {
+    min-height: 45px;
+  }
+  .review-ui .event {
+    font-size: 15px;
+    gap: 1px;
+    padding: 2px;
+    min-width: 23px;
+  }
+  .review-ui .enlarged .plot {
+    height: clamp(215px, calc(100dvh - 472px), 370px);
+  }
+  .review-ui .enlarged .plotbox {
+    padding-top: 23px;
+    padding-bottom: 69px;
+  }
+  .review-ui .enlarged .details {
+    padding-block: 15px;
+  }
+  .review-ui .enlarged .pv .pgn {
+    font-size: 17px;
+  }
+  .review-ui .enlarged .selected,
+  .review-ui .enlarged .pv {
+    gap: 12px;
+  }
+}
+@media (max-width: 1000px) {
+  .review-ui .before .reviewdesk {
+    min-height: min(600px, calc(100dvh - 80px));
+  }
+  .review-ui .before .notation {
+    min-height: 65px;
+  }
+  .review-ui .record {
+    gap: 7px;
+  }
+  .review-ui .record .tag,
+  .review-ui .record .add {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .review-ui .record .lineitem {
+    padding-block: 6px;
+  }
+  .review-ui .after .reviewdesk {
+    grid-template-columns: var(--size) minmax(192px, 1fr) minmax(290px, 1.26fr);
+  }
+  .review-ui .after .names {
+    font-size: 13px;
+  }
+  .review-ui .review .strip {
+    gap: 1px;
+  }
+  .review-ui .legend {
+    gap: 3px;
+  }
+  .review-ui .legend button {
+    padding: 8px 5px;
+    gap: 6px;
+  }
+  .review-ui .stroke {
+    width: 22px;
+  }
+  .review-ui .record .pins {
+    gap: 3px;
+  }
+  .review-ui .record .pins button {
+    padding: 4px 3px;
+  }
+  .review-ui .score-row {
+    font-size: 13px;
+  }
+  .review-ui .reviewlines {
+    grid-template-columns: 1.28fr 1fr 1fr;
+    gap: 12px;
+    padding: 14px;
+  }
+  .review-ui .checks .steps > div,
+  .review-ui .which > div {
+    font-size: 12px;
+  }
+  .review-ui .checks .steps > div,
+  .review-ui .checks .steps button,
+  .review-ui .which > div,
+  .review-ui .which button {
+    padding-inline: 6px;
+  }
+  .review-ui .checks .steps button,
+  .review-ui .which button {
+    font-size: 14px;
+  }
+  .review-ui .reply {
+    padding-left: 12px;
+  }
+}

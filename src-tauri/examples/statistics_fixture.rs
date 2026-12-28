@@ -64,6 +64,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             false,
         ));
     }
+    let page_ids: Vec<_> = if std::env::args().any(|arg| arg == "--review-pages") {
+        (1..=53).map(|n| format!("stPg{n:04}")).collect()
+    } else {
+        Vec::new()
+    };
+    for id in &page_ids {
+        examples.push((id, "1. e4 c6 2. d4 d5 3. e5 Bf5", "draw", None, false));
+    }
     for (i, (id, moves, status, winner, black)) in examples.iter().enumerate() {
         let result = match winner {
             Some("white") => "1-0",

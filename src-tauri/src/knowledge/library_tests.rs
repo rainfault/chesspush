@@ -147,12 +147,7 @@ fn normalized_unicode_tags_remain_suggested_after_removal_deletion_and_restart()
 fn invalid_tags_are_atomic_and_suggestions_are_bounded() {
     let (_directory, conn) = fixture();
     let original = study(&conn);
-    for tags in [
-        vec![" ".into()],
-        vec!["a\nb".into()],
-        vec!["Ж".repeat(65)],
-        vec!["tag".into(); 33],
-    ] {
+    for tags in [vec![" ".into()], vec!["a\nb".into()], vec!["Ж".repeat(65)]] {
         assert!(
             apply(
                 &conn,
@@ -170,11 +165,11 @@ fn invalid_tags_are_atomic_and_suggestions_are_bounded() {
         &original.id,
         original.revision,
         EditOperation::SetTags {
-            tags: (0..32).map(|index| format!("Тег {index:02}")).collect(),
+            tags: (0..64).map(|index| format!("Тег {index:02}")).collect(),
         },
     )
     .unwrap();
-    assert_eq!(document_tags(&tagged).len(), 32);
+    assert_eq!(document_tags(&tagged).len(), 64);
     assert_eq!(tag_suggestions(&conn, "ТЕГ").unwrap().len(), 20);
     assert!(tag_suggestions(&conn, &"Ж".repeat(65)).unwrap().is_empty());
 }

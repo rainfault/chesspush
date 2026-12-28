@@ -15,7 +15,10 @@ export function KnowledgeRepertoireActions({
   onOpenRepertoire,
   onOpenSourceGame,
 }: {
-  actions: KnowledgeEditorActions;
+  actions: Pick<
+    KnowledgeEditorActions,
+    "document" | "navigation" | "busy" | "commit"
+  >;
   onOpenRepertoire?: (target: RepertoireTarget) => void;
   onOpenSourceGame?: (target: SourceGameTarget) => void;
 }) {

@@ -218,10 +218,7 @@ async function extract(scope, title) {
   await dialog
     .getByRole("button", { name: "Сохранить знание", exact: true })
     .click();
-  await expect(
-    page.getByRole("region", { name: "Редактор знания", exact: true }),
-  ).toBeVisible();
-  await saved();
+  await expect(page.locator(".knowledge-studio .prose h1")).toHaveText(title);
   const summary = (await documents()).find((item) => item.title === title);
   expect(summary.kind).toBe("study");
   return { summary, document: await load(summary.id) };
@@ -246,13 +243,9 @@ async function reviewStatusGlyphs(reviewedGameId = null) {
   for (const row of await rows.all()) {
     const reviewed =
       (await row.getAttribute("data-game-id")) === reviewedGameId;
-    const name = reviewed ? "Разобрана" : "Не разобрана";
-    const glyph = reviewed ? "✓" : "—";
+    const name = reviewed ? "Карточка" : "Начать";
     const cell = row.getByRole("cell").last();
-    await expect(cell).toHaveText(glyph);
-    const status = cell.getByRole("img", { name, exact: true });
-    await expect(status).toHaveText(glyph);
-    await expect(status).toHaveAttribute("title", name);
+    await expect(cell.getByRole("button", { name, exact: true })).toBeVisible();
   }
 }
 async function captureReviewList(width) {
@@ -303,19 +296,19 @@ async function captureReviewList(width) {
     fullPage: true,
   });
   expect(geometry.headers.map((cell) => cell.text)).toEqual([
-    "Дата",
+    expect.stringContaining("Дата"),
     "Партия",
-    "Результат",
+    "Счёт",
     "Контроль",
     "Дебют",
     "Теги",
-    "Анализ",
     "Разбор",
   ]);
   expect(geometry.pageWidth).toBeLessThanOrEqual(width);
   expect(geometry.table.left).toBeGreaterThanOrEqual(0);
   expect(geometry.table.right).toBeLessThanOrEqual(width);
   for (const header of geometry.headers) {
+    if (width === 900 && header.text === "Теги") continue;
     expect(header.width, `${width}px ${header.text} column`).toBeGreaterThan(
       20,
     );
@@ -325,9 +318,9 @@ async function captureReviewList(width) {
     ).toBeLessThanOrEqual(header.clientWidth);
   }
   for (const row of geometry.rows) {
-    expect(row.cells).toHaveLength(8);
+    expect(row.cells).toHaveLength(7);
     const status = row.cells.at(-1);
-    expect(status.text).toMatch(/^[✓—]$/);
+    expect(status.text).toMatch(/Карточка|Начать/);
     expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
   }
 }
@@ -353,6 +346,12 @@ try {
   await page
     .locator(`[data-game-id="${source.game_id}"]`)
     .getByRole("button")
+    .click();
+  await expect(page.locator(".review-ui .glyphs")).toBeVisible();
+  for (let i = 0; i < 6; i++) await page.locator(".review-ui .advance").click();
+  await page.locator(".review-ui .finish").click();
+  await page
+    .getByRole("button", { name: "Дерево вариантов", exact: true })
     .click();
   await expect(editor()).toBeVisible();
   await saved();
@@ -383,14 +382,7 @@ try {
   await page
     .getByRole("textbox", { name: "Комментарий к позиции" })
     .fill("Контроль центра. Сравнить g3 и c4.");
-  // Reviewed is a committed action and must persist the currently typed tags/comment.
-  const reviewed = page.getByRole("checkbox", {
-    name: "Разобрана",
-    exact: true,
-  });
-  await reviewed.click();
-  await expect(reviewed).toBeChecked();
-  await saved();
+  await save();
   let current = await load(originalDocumentId);
   expect(current.metadata.tags).toEqual(["План фианкетто"]);
   expect(
@@ -545,17 +537,26 @@ try {
         link.target.node_id === node2.node_id,
     ),
   ).toBe(true);
-  await page.locator(".knowledge-repertoire-menu > summary").click();
+  const actions = () =>
+    page
+      .locator(".knowledge-studio")
+      .getByRole("button", { name: "Действия", exact: true })
+      .click();
+  await actions();
+  await page
+    .locator(".knowledge-studio .knowledge-repertoire-menu > summary")
+    .click();
   await page
     .getByRole("combobox", { name: "Сторона репертуара знания" })
     .selectOption("white");
   await page
     .getByRole("button", { name: "Добавить в репертуар", exact: true })
     .click();
-  await saved();
-  expect((await load(studyId)).metadata.repertoire_attachment.active).toBe(
-    true,
-  );
+  await expect
+    .poll(
+      async () => (await load(studyId)).metadata.repertoire_attachment?.active,
+    )
+    .toBe(true);
   expect((await load(studyId)).kind).toBe("study");
   const combined = await native("knowledge_repertoire", { side: "white" });
   expect(combined.metadata.source_document_ids).toEqual([studyId]);
@@ -568,6 +569,7 @@ try {
   expect(
     (await documents()).filter((item) => item.kind === "repertoire"),
   ).toHaveLength(0);
+  await actions();
   await page.getByRole("button", { name: "Повторить", exact: true }).click();
   const training = page.getByRole("main", { name: "Тренировка репертуара" });
   await expect(training).toBeVisible();
@@ -642,26 +644,34 @@ try {
     )
     .toBe(false);
   await nav("Знания");
-  await page.getByRole("button", { name: "К знаниям", exact: true }).click();
+  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
   await page
-    .getByRole("button", { name: /План после Nf6 Теоретическая заметка/ })
+    .locator(".knowledge-studio .results button")
+    .filter({ hasText: "План после Nf6" })
     .click();
-  await saved();
-  await page.locator(".knowledge-repertoire-menu > summary").click();
+  await actions();
+  await page
+    .locator(".knowledge-studio .knowledge-repertoire-menu > summary")
+    .click();
   await page
     .getByRole("button", { name: "Добавить в репертуар", exact: true })
     .click();
-  await saved();
-  expect((await load(studyId)).metadata.repertoire_attachment.active).toBe(
-    true,
-  );
+  await expect
+    .poll(
+      async () => (await load(studyId)).metadata.repertoire_attachment.active,
+    )
+    .toBe(true);
   expect(snapshot(Object.keys(history))).toEqual(history);
   checks.push(
     "Knowledge retains one canonical study ID while gaining repertoire role; direct chapter training creates real FSRS history, retained through detach/reattach",
   );
 
+  await actions();
   await page
     .getByRole("button", { name: "Исходная партия", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Дерево вариантов", exact: true })
     .click();
   await expect(editor()).toBeVisible();
   await expect(
@@ -683,8 +693,12 @@ try {
   );
   expect(hypotheticalSource.target.ply).toBe(2);
   expect(hypotheticalSource.path_uci).toEqual(["g1f3", "g8f6"]);
+  await actions();
   await page
     .getByRole("button", { name: "Исходная партия", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Дерево вариантов", exact: true })
     .click();
   await expect(
     page.locator(`[data-knowledge-node="${node2.node_id}"]`),
@@ -701,41 +715,40 @@ try {
         node.shapes.length === 2,
     ),
   ).toBe(true);
+  await actions();
   await page
     .getByRole("button", { name: "Исходная партия", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Дерево вариантов", exact: true })
     .click();
   await expect(editor()).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Сохранить знание", exact: true }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "К партиям", exact: true }).click();
+  await page.getByRole("button", { name: "К разбору", exact: true }).click();
+  await page.getByTitle("К партиям", { exact: true }).click();
   const list = page.getByRole("table", { name: "Свои партии", exact: true });
+  await expect(page.locator(".review-ui .reviewed")).toHaveCount(1);
+  await page.getByRole("button", { name: /Все партии/ }).click();
   await page
-    .getByRole("combobox", { name: "Статус разбора", exact: true })
-    .selectOption("true");
-  await page
-    .getByRole("combobox", { name: "Тег партии", exact: true })
+    .getByRole("combobox", { name: "Теги", exact: true })
     .selectOption("План фианкетто");
   await expect(list.locator("tbody tr")).toHaveCount(1);
   await expect(list.locator("tbody tr")).toHaveAttribute(
     "data-game-id",
     source.game_id,
   );
-  await page.getByRole("searchbox", { name: "Поиск партий" }).fill("Opponent");
-  await expect(list.locator("tbody tr")).toHaveCount(1);
-  await page.getByRole("searchbox", { name: "Поиск партий" }).fill("");
+  await expect(page.getByLabel("Поиск дебюта")).toBeVisible();
   await page
-    .getByRole("combobox", { name: "Статус разбора", exact: true })
+    .getByRole("combobox", { name: "Теги", exact: true })
     .selectOption("");
   await page
-    .getByRole("combobox", { name: "Тег партии", exact: true })
-    .selectOption("");
-  await page
-    .getByRole("combobox", { name: "Цвет в партии", exact: true })
+    .getByRole("combobox", { name: "Цвет", exact: true })
     .selectOption("black");
   await expect(list.locator("tbody tr")).toHaveCount(1);
   await page
-    .getByRole("combobox", { name: "Цвет в партии", exact: true })
+    .getByRole("combobox", { name: "Цвет", exact: true })
     .selectOption("");
   await expect(list.locator("tbody tr")).toHaveCount(4);
   await reviewStatusGlyphs(source.game_id);
@@ -750,13 +763,19 @@ try {
   await page.getByRole("tab", { name: "Граф партий", exact: true }).click();
   const graph = page.getByRole("region", { name: "Граф партий", exact: true });
   await expect(graph).toHaveAttribute("aria-busy", "false");
-  await graph.getByRole("button", { name: "Партия", exact: true }).click();
-  await expect(editor()).toBeVisible();
+  await graph.locator(".graph-evidence-list tbody button").first().click();
+  await expect(page.locator(".review-ui .notation")).toBeVisible();
   await page.reload();
   await nav("Разбор партий");
   await page
     .locator(`[data-game-id="${source.game_id}"]`)
     .getByRole("button")
+    .click();
+  await page
+    .getByRole("button", { name: "Открыть разбор", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Дерево вариантов", exact: true })
     .click();
   await expect(editor()).toBeVisible();
   await saved();

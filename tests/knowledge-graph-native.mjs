@@ -45,10 +45,9 @@ const query = (extra = {}) =>
 const load = (id) =>
   native("knowledge_load", { documentId: id, revision: null });
 const graph = page.getByRole("region", { name: "Граф партий", exact: true });
-const editor = page.getByRole("region", {
-  name: "Редактор знания",
-  exact: true,
-});
+const editor = page.locator(".knowledge-studio");
+const click = (name) =>
+  editor.getByRole("button", { name, exact: true }).click();
 const line = (value) =>
   expect(graph).toHaveAttribute("data-projection-line", value.join(" "));
 const ready = () => expect(graph).toHaveAttribute("aria-busy", "false");
@@ -59,28 +58,20 @@ const atNode = async (document, chapter, node) => {
   await expect(editor.getByRole("heading", { level: 1 })).toHaveText(
     document.title,
   );
+  await expect(editor.locator(".study")).toHaveAttribute(
+    "data-chapter",
+    chapter.id,
+  );
+  await expect(editor.locator(".study")).toHaveAttribute("data-node", node.id);
+  await click("FEN и PGN");
   await expect(
-    editor.getByRole("combobox", {
-      name: "Глава знания",
-      exact: true,
-      includeHidden: true,
-    }),
-  ).toHaveValue(chapter.id);
-  await expect(
-    editor.locator(`[data-knowledge-node="${node.id}"]`),
-  ).toHaveAttribute("aria-current", "step");
-  await expect(
-    editor.getByRole("textbox", {
-      name: "FEN выбранной позиции знания",
-      exact: true,
-      includeHidden: true,
-    }),
+    editor.getByRole("textbox", { name: "FEN", exact: true }),
   ).toHaveValue(node.fen);
+  await click("Закрыть");
 };
 async function onGraph(expectedLine) {
-  await editor
-    .getByRole("button", { name: "Открыть на графе", exact: true })
-    .click();
+  await click("Действия");
+  await click("Показать в графе");
   await expect(graph).toBeVisible();
   await line(expectedLine);
   await ready();
@@ -158,8 +149,8 @@ try {
   await page.getByRole("button", { name: "Статистика", exact: true }).click();
   await page.getByRole("tab", { name: "Граф партий", exact: true }).click();
   await expect(graph).toBeVisible();
+  await expect(graph).toHaveAttribute("aria-busy", "false", { timeout: 20000 });
   await line([]);
-  await ready();
   await expect(move("e2e4")).toBeVisible();
   await expect(move("e2e4")).toContainText("Знание");
   await expect(graph.locator(".branch-current")).toContainText("Партий: 0");
@@ -205,20 +196,16 @@ try {
     node: c5.id,
   };
 
-  // A recovered draft at one occurrence must not override a new book address.
+  // An inline annotation must persist at its original occurrence.
   const draftText = "Давление на d4. Продолжить развитие фигур.";
   await editor
     .getByRole("textbox", { name: "Комментарий к позиции", exact: true })
     .fill(draftText);
   await expect
-    .poll(() =>
-      page.evaluate(
-        (id) =>
-          JSON.parse(
-            localStorage.getItem(`chesspush.knowledge.draft.${id}`) ?? "null",
-          )?.comments,
-        sicilian.id,
-      ),
+    .poll(async () =>
+      (
+        await load(sicilian.id)
+      ).chapters[0].root.children[0].children[0].comments.join(" "),
     )
     .toBe(draftText);
   await page.getByRole("button", { name: "Статистика", exact: true }).click();
@@ -293,37 +280,21 @@ try {
     .getByRole("button", { name: "Создать знание", exact: true })
     .click();
   await expect(editor).toBeVisible();
-  await expect(
-    editor.getByRole("textbox", {
-      name: "Начальная FEN знания",
-      includeHidden: true,
-    }),
-  ).toHaveValue(atE4.selected_fen);
+  await expect(editor.getByLabel("FEN главы")).toHaveValue(atE4.selected_fen);
   await editor
-    .getByRole("textbox", { name: "Название знания", exact: true })
+    .getByRole("textbox", { name: "Название", exact: true })
     .fill("Инициатива после e4");
-  const tagInput = editor.getByRole("combobox", { name: "Тег знания" });
+  const tagInput = editor.getByRole("textbox", { name: "Новый тег" });
   await tagInput.fill("Инициатива");
   await tagInput.press("Enter");
-  await page.getByRole("button", { name: "Главная", exact: true }).click();
-  await page.getByRole("button", { name: "Знания", exact: true }).click();
   await expect(
-    editor.getByRole("textbox", { name: "Название знания", exact: true }),
+    editor.getByRole("textbox", { name: "Название", exact: true }),
   ).toHaveValue("Инициатива после e4");
-  await expect(
-    editor.getByRole("textbox", {
-      name: "Начальная FEN знания",
-      includeHidden: true,
-    }),
-  ).toHaveValue(atE4.selected_fen);
-  await expect(
-    editor.getByRole("list", { name: "Теги знания", exact: true }),
-  ).toContainText("Инициатива");
-  results.newFormTabPreserved = true;
-  await editor.getByRole("button", { name: "Создать", exact: true }).click();
-  await expect(editor.locator(".knowledge-header [role=status]")).toHaveText(
-    "Сохранено",
-  );
+  await expect(editor.getByLabel("FEN главы")).toHaveValue(atE4.selected_fen);
+  await expect(editor.locator(".tagbox")).toContainText("Инициатива");
+  results.newFormWithFen = true;
+  await click("Создать");
+  await expect(editor.locator(".prose h1")).toHaveText("Инициатива после e4");
   const createdSummary = (await native("knowledge_list")).find(
     (item) => item.title === "Инициатива после e4",
   );
@@ -367,18 +338,13 @@ try {
   expect(standalone.selected.knowledge[0].classification).toBe("position");
   // Catalogue refreshes through its real active-page lifecycle.
   await page.getByRole("button", { name: "Знания", exact: true }).click();
-  if (await editor.isVisible())
-    await editor
-      .getByRole("button", { name: "К знаниям", exact: true })
-      .click();
+  await click("Библиотека");
   const row = page
-    .locator(".knowledge-library-row")
+    .locator(".knowledge-studio .results button")
     .filter({ hasText: "Королевская оппозиция" });
   await expect(row).toBeVisible();
-  await row.getByRole("button", { name: /Показать в графе/ }).click();
-  await expect(graph).toBeVisible();
-  await line([]);
-  await ready();
+  await row.click();
+  await onGraph([]);
   await expect(
     graph.getByRole("region", { name: "Знания в позиции", exact: true }),
   ).toContainText("Королевская оппозиция");

@@ -195,6 +195,20 @@ pub async fn statistics_state(
     .map_err(|_| AppError::new("statistics", "Состояние статистики недоступно"))?
 }
 #[tauri::command]
+pub async fn statistics_opening_tables(
+    app: tauri::AppHandle,
+    filter: StatisticsFilter,
+) -> Result<super::opening_summary::OpeningTables, AppError> {
+    let _activity = command_activity(&app)?;
+    let path = database(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = storage::open(&path)?;
+        super::opening_summary::tables(&conn, &filter)
+    })
+    .await
+    .map_err(|_| AppError::new("statistics", "Статистика дебютов недоступна"))?
+}
+#[tauri::command]
 pub async fn statistics_openings(
     app: tauri::AppHandle,
     account_id: Option<String>,

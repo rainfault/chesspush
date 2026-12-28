@@ -1,0 +1,407 @@
+@scope (.knowledge-studio) {
+  .analysis-history {
+    grid-area: chart;
+    container-type: inline-size;
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: 30px minmax(0, 1fr);
+    --legend-height: 28px;
+    --orange: #f9560a;
+    --axis: #999;
+    --tint: #e7e7e7;
+    --advantage: #ffffff;
+    --disadvantage: #aaa;
+    --accuracy: #b9469e;
+    --material: #a28b52;
+    --depth: #619a3a;
+  }
+}
+@scope (:root[data-theme="dark"] .knowledge-studio) {
+  .analysis-history {
+    --orange: #ff8635;
+    --axis: #777;
+    --tint: #353330;
+    --advantage: #999;
+    --disadvantage: #101010;
+    --accuracy: #eb8dda;
+    --material: #d6bd82;
+    --depth: #93c96c;
+  }
+}
+@scope (.knowledge-studio) {
+  .chart-tabs {
+    display: flex;
+    align-items: stretch;
+    border-bottom: var(--line);
+  }
+  .chart-tabs button {
+    flex: 1;
+    display: block;
+    white-space: nowrap;
+    padding: 0 5px;
+    min-height: 0;
+    border-radius: 0;
+    font-size: clamp(14px, 1.08vw, 17px);
+    font-weight: 350;
+    color: var(--text);
+  }
+  .chart-tabs .chart-toggle {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+    gap: 0;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 450;
+  }
+  .chart-toggle span {
+    margin-left: 0.25em;
+  }
+  .chart-toggle svg {
+    margin-left: 4px;
+  }
+  .analysis-history.folded {
+    align-self: start;
+    grid-template-rows: 31px;
+  }
+  .folded .chart-tabs {
+    border: none;
+  }
+  .folded .chart-tabs button:not(.chart-toggle) {
+    display: none;
+  }
+  .chart-tabs [aria-pressed="true"] {
+    box-shadow: 0 1px var(--orange);
+  }
+  .chart-tabs button:not(:disabled):hover {
+    color: var(--accent);
+  }
+  .chart-tabs button:disabled {
+    opacity: 0.64;
+  }
+  .chart-tabs b {
+    display: none;
+    font-weight: inherit;
+  }
+  .chart-paper,
+  .game-score {
+    position: relative;
+    background: var(--surface);
+    border-radius: 0 0 11px 11px;
+    box-shadow: 0 2px 6px #0002;
+    min-height: 0;
+    min-width: 0;
+  }
+  .chart-paper {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) var(--legend-height);
+    background: linear-gradient(
+      to bottom,
+      var(--surface) 17%,
+      var(--tint) 50%,
+      var(--surface) 86%
+    );
+  }
+  .eval-plot {
+    position: relative;
+    margin: 0 10px;
+    cursor: crosshair;
+    user-select: none;
+    container-type: size;
+  }
+  .eval-plot:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  .eval-plot > * {
+    position: absolute;
+    pointer-events: none;
+  }
+  .eval-plot svg {
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .eval-plot::after {
+    content: "";
+    position: absolute;
+    inset: 50% -10px auto;
+    border-top: 1px solid var(--axis);
+    pointer-events: none;
+  }
+  .eval-plot svg,
+  .plot-nag,
+  .plot-cursor,
+  .plot-hover,
+  .plot-dot,
+  .plot-hint {
+    z-index: 1;
+  }
+  .trace {
+    fill: none;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    stroke-width: 1.45;
+    stroke: var(--orange);
+  }
+  .chart-paper .accuracy {
+    --series: var(--accuracy);
+  }
+  .chart-paper .depth {
+    --series: var(--depth);
+  }
+  .chart-paper .material {
+    --series: var(--material);
+  }
+  .trace:not(.evaluation) {
+    stroke: var(--series);
+    stroke-dasharray: 3 4;
+  }
+  .trace.material {
+    stroke-dasharray: none;
+  }
+  .advantage-area {
+    fill: url(#advantage-fill);
+  }
+  .spent {
+    stroke-width: 1;
+    stroke: var(--axis);
+  }
+  .spent.white {
+    fill: #fafafa;
+  }
+  .spent.black {
+    fill: #484848;
+  }
+  .stage,
+  .plot-cursor,
+  .plot-hover {
+    top: 0;
+    height: 100%;
+    width: 1px;
+    background: var(--axis);
+  }
+  .stage span {
+    position: absolute;
+    writing-mode: vertical-rl;
+    top: 2px;
+    left: 2px;
+    line-height: 1;
+    font-size: clamp(12px, 10cqh, 16px);
+    color: var(--secondary);
+    font-weight: 400;
+    z-index: 2;
+    text-shadow:
+      0 0 2px var(--surface),
+      0 0 1px var(--surface);
+  }
+  .stage.trailing span {
+    left: auto;
+    right: 2px;
+  }
+  .plot-cursor {
+    background: var(--orange);
+    opacity: 0.65;
+  }
+  .plot-hint,
+  .plot-nag {
+    z-index: 3;
+  }
+  .plot-hover {
+    background: var(--secondary);
+  }
+  .plot-dot {
+    width: 9px;
+    height: 9px;
+    border: 1.5px solid var(--surface);
+    background: var(--orange);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .plot-hint {
+    transform: translateX(-50%);
+    top: 8px;
+    border-radius: 3px;
+    background: var(--surface);
+    padding: 5px 9px;
+    box-shadow: 0 1px 5px #0003;
+    font: 15px var(--font-moves);
+    white-space: nowrap;
+  }
+  .plot-value strong,
+  .plot-hint strong {
+    padding-left: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .plot-nag {
+    top: 6px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    font: 600 14px var(--font-moves);
+    width: 20px;
+    height: 20px;
+    transform: translateX(-50%);
+  }
+  .plot-nag:is(.nag-2, .nag-4, .nag-6) {
+    background: var(--error);
+  }
+  .chart-settings {
+    position: absolute;
+    z-index: 2;
+    top: 5px;
+    right: 5px;
+    min-height: 0;
+    height: 28px;
+    width: 28px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    border: var(--line);
+    border-radius: 40%;
+  }
+  .chart-settings.lowered {
+    top: auto;
+    bottom: calc(var(--legend-height) + 4px);
+  }
+  .chart-settings .licon {
+    font-size: 18px !important;
+  }
+  .chart-legend {
+    gap: 10px;
+    padding: 0 7px;
+    white-space: nowrap;
+    overflow: auto;
+    scrollbar-width: none;
+    border-radius: 0 0 11px 11px;
+    background: var(--surface);
+  }
+  .chart-legend button:not(.tool) {
+    flex: none;
+    border-radius: 0;
+    padding: 0 2px;
+    height: 100%;
+    min-height: 0;
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--secondary);
+    border-top: 3px dotted color-mix(in srgb, var(--series) 70%, transparent);
+  }
+  .chart-legend button.material {
+    border-top-style: solid;
+  }
+  .chart-legend button[aria-pressed="true"] {
+    color: var(--text);
+    border-color: var(--series);
+  }
+  .chart-legend button b {
+    font-weight: 500;
+  }
+  .chart-legend .tool {
+    width: 26px;
+    min-height: 26px;
+  }
+  .plot-value {
+    margin-left: auto;
+    font: 16px var(--font-moves);
+  }
+  .game-score {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 20px;
+    padding: 10px;
+    text-align: center;
+  }
+  .game-score strong {
+    font-size: 16px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .game-score b {
+    font: 500 24px var(--font-moves);
+  }
+  .analysis-history .modal-body label {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .analysis-history dialog {
+    width: min(94vw, 360px);
+  }
+  @container (width < 1120px) {
+    .chart-tabs button:not(.chart-toggle) {
+      font-size: clamp(14px, 1.65cqw, 15px);
+      flex: 1 0 auto;
+    }
+  }
+  @container (width < 750px) {
+    .chart-tabs button:first-child {
+      text-transform: capitalize;
+    }
+    .chart-tabs button:not(.chart-toggle) span {
+      display: none;
+    }
+    .chart-tabs button b {
+      display: inline;
+    }
+  }
+  @container (width < 440px) {
+    .chart-toggle span {
+      display: none;
+    }
+    .chart-tabs button:not(.chart-toggle) {
+      font-size: 13px;
+      padding-inline: 3px;
+    }
+  }
+  @media (max-width: 740px) {
+    .analysis-history {
+      grid-template-rows: 28px minmax(0, 1fr);
+      --legend-height: 27px;
+    }
+    .chart-legend {
+      gap: 6px;
+      padding: 0 4px;
+    }
+    .chart-legend button:not(.tool),
+    .plot-value {
+      font-size: 13px;
+    }
+    .chart-settings {
+      width: 27px;
+      height: 27px;
+      top: 3px;
+      right: 3px;
+    }
+    .game-score {
+      gap: 6px;
+      font-size: 13px;
+    }
+    .game-score strong {
+      font-size: 14px;
+    }
+  }
+  @media (max-width: 540px) {
+    .chart-tabs button {
+      font-size: 13px;
+    }
+  }
+  @container (height < 95px) {
+    .stage span {
+      writing-mode: horizontal-tb;
+      left: 5px;
+    }
+  }
+  @container (height < 95px) or (width < 820px) {
+    .stage.trailing span {
+      writing-mode: horizontal-tb;
+      top: auto;
+      bottom: 3px;
+      right: 20px;
+      left: auto;
+    }
+  }
+}

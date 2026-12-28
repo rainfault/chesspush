@@ -64,6 +64,7 @@ interface Props {
   initialSide?: DocumentSide;
   active?: boolean;
   documentId?: string;
+  expectedRevision?: number;
   initialFen?: string;
   initialLinks?: KnowledgeLink[];
   initialChapterId?: string;
@@ -92,6 +93,7 @@ export function KnowledgeEditor({
   initialSide,
   active = true,
   documentId,
+  expectedRevision,
   initialFen,
   initialLinks,
   initialChapterId,
@@ -309,6 +311,13 @@ export function KnowledgeEditor({
     void loadDocument(documentId)
       .then((value) => {
         if (!disposed) {
+          if (
+            expectedRevision !== undefined &&
+            value.revision !== expectedRevision
+          )
+            throw new Error(
+              "Документ изменён. Выберите позицию в актуальной версии.",
+            );
           let draft: {
             chapterId: string;
             nodeId: string;
@@ -417,7 +426,7 @@ export function KnowledgeEditor({
     return () => {
       disposed = true;
     };
-  }, [documentId, initialChapterId, initialNodeId]);
+  }, [documentId, initialChapterId, initialNodeId, expectedRevision]);
 
   useEffect(() => {
     const requested = pendingAddress.current;

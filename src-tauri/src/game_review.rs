@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
+pub mod studio;
 
 fn error(message: impl ToString) -> AppError {
     AppError::new("game_review", message)
@@ -19,6 +20,9 @@ fn error(message: impl ToString) -> AppError {
 pub struct ListRequest {
     pub account_id: Option<String>,
     pub query: Option<String>,
+    pub openings: Option<Vec<String>>,
+    pub opening_pgn: Option<String>,
+    pub in_progress: Option<bool>,
     pub color: Option<String>,
     pub speed: Option<String>,
     pub tag: Option<String>,
@@ -54,16 +58,24 @@ pub struct GameRow {
     pub tags: Vec<String>,
     pub reviewed: bool,
     pub document_id: Option<String>,
+    pub initial_seconds: Option<f64>,
+    pub increment_seconds: Option<f64>,
+    pub critical: usize,
+    pub lines: usize,
+    pub knowledge: usize,
+    pub preview: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct GamePage {
     pub accounts: Vec<store::AccountObservation>,
     pub selected_account_id: Option<String>,
     pub total: usize,
+    pub counts: [usize; 3],
+    pub opening_counts: BTreeMap<String, usize>,
     pub rows: Vec<GameRow>,
     pub tags: Vec<String>,
 }
-fn selected_account(
+pub(crate) fn selected_account(
     conn: &Connection,
     requested: Option<&str>,
 ) -> Result<Option<String>, AppError> {
@@ -97,25 +109,51 @@ pub fn list(conn: &Connection, request: ListRequest) -> Result<GamePage, AppErro
             accounts,
             selected_account_id: None,
             total: 0,
+            counts: [0; 3],
+            opening_counts: BTreeMap::new(),
             rows: vec![],
             tags: vec![],
         });
     };
     let tags=conn.prepare("SELECT DISTINCT t.value FROM game_review_documents r JOIN knowledge_documents d ON d.id=r.document_id,json_each(d.data_json,'$.header.metadata.tags') t WHERE r.account_id=?1 AND r.source_revision=(SELECT max(previous.source_revision) FROM game_review_documents previous WHERE previous.game_id=r.game_id AND previous.account_id=r.account_id) AND t.type='text' ORDER BY t.value COLLATE NOCASE")?.query_map([id],|r|r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
     let query = request.query.as_deref().unwrap_or("").trim().to_lowercase();
-    let filter = "FROM statistics_games g JOIN statistics_account_games a ON a.game_id=g.game_id
+    let base = "FROM statistics_games g JOIN statistics_account_games a ON a.game_id=g.game_id
       LEFT JOIN game_review_documents r ON r.game_id=g.id AND r.account_id=a.account_id AND r.source_revision=g.movetext_revision
       LEFT JOIN knowledge_documents d ON d.id=coalesce(r.document_id,(SELECT previous.document_id FROM game_review_documents previous WHERE previous.game_id=g.id AND previous.account_id=a.account_id ORDER BY previous.source_revision DESC LIMIT 1))
       WHERE a.account_id=?1 AND a.user_color IN ('white','black')
       AND json_extract(g.data,'$.variant')='standard'
       AND json_extract(g.data,'$.result') IN ('1-0','0-1','1/2-1/2')
       AND coalesce(json_extract(g.data,'$.status'),'') NOT IN ('created','started')
-      AND (?2='' OR instr(lower(coalesce(json_extract(g.data,'$.white.name'),'')||' '||coalesce(json_extract(g.data,'$.black.name'),'')||' '||coalesce(json_extract(g.data,'$.replay.opening.name'),'')||' '||coalesce(json_extract(g.data,'$.replay.opening.eco'),'')),?2)>0)
       AND (?3 IS NULL OR a.user_color=?3) AND (?4 IS NULL OR json_extract(g.data,'$.speed')=?4)
       AND (?5 IS NULL OR EXISTS(SELECT 1 FROM json_each(d.data_json,'$.header.metadata.tags') t WHERE t.value=?5))
-      AND (?6 IS NULL OR coalesce(r.reviewed,0)=?6)
       AND (?7 IS NULL OR json_extract(g.data,'$.started_at_ms')>=?7)
       AND (?8 IS NULL OR json_extract(g.data,'$.started_at_ms')<=?8)";
+    let selected = request
+        .openings
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let opening_key = request
+        .opening_pgn
+        .as_deref()
+        .map(|pgn| {
+            if pgn.len() > 4096 {
+                return Err(error("Слишком длинная запись дебюта"));
+            }
+            crate::statistics::chess::replay_pgn(&format!("{pgn} *"))
+                .map_err(error)?
+                .nodes
+                .pop()
+                .map(|n| n.position_key)
+                .ok_or_else(|| error("Не найден дебют"))
+        })
+        .transpose()?;
+    let working = request.in_progress.unwrap_or(false);
+    let stage = "AND (?6 IS NULL OR coalesce(r.reviewed,0)=?6) AND (NOT ?10 OR (r.document_id IS NOT NULL AND r.reviewed=0))";
+    let filter=format!("{base}
+      AND (?2='' OR instr(lower(coalesce(json_extract(g.data,'$.replay.opening.name'),'')||' '||coalesce(json_extract(g.data,'$.replay.opening.eco'),'')),?2)>0)
+      AND (?9 IS NULL OR json_extract(g.data,'$.replay.opening.name') IN (SELECT value FROM json_each(?9)))
+      AND (?11 IS NULL OR EXISTS (SELECT 1 FROM json_each(g.data,'$.replay.nodes') n WHERE json_extract(n.value,'$.position_key')=?11))");
     let values = params![
         id,
         query,
@@ -124,17 +162,36 @@ pub fn list(conn: &Connection, request: ListRequest) -> Result<GamePage, AppErro
         request.tag,
         request.reviewed,
         request.since_ms,
-        request.until_ms
+        request.until_ms,
+        selected,
+        working,
+        opening_key
     ];
-    let total = conn.query_row(&format!("SELECT count(*) {filter}"), values, |r| r.get(0))?;
+    let counts = conn.query_row(&format!("SELECT count(*),count(*) FILTER(WHERE r.reviewed=0),count(*) FILTER(WHERE r.reviewed=1) {filter}"), values, |r| Ok([r.get::<_,usize>(0)?,r.get(1)?,r.get(2)?]))?;
+    let total = if working {
+        counts[1]
+    } else {
+        match request.reviewed {
+            Some(true) => counts[2],
+            Some(false) => counts[0] - counts[2],
+            None => counts[0],
+        }
+    };
+    let opening_counts=conn.prepare(&format!("SELECT coalesce(json_extract(g.data,'$.replay.opening.name'),''),count(*) {base} {stage} GROUP BY 1"))?
+        .query_map(&values[..10],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<Result<BTreeMap<_,_>,_>>()?;
     let sql=format!("SELECT g.id,a.account_id,g.movetext_revision,
       coalesce(json_extract(g.data,'$.white.name'),''),coalesce(json_extract(g.data,'$.black.name'),''),
       json_extract(g.data,'$.white.rating'),json_extract(g.data,'$.black.rating'),json_extract(g.data,'$.result'),a.user_color,
       json_extract(g.data,'$.started_at_ms'),json_extract(g.data,'$.speed'),json_extract(g.data,'$.replay.opening.name'),json_extract(g.data,'$.replay.opening.eco'),
       r.document_id,coalesce(r.reviewed,0),coalesce(json_extract(d.data_json,'$.header.metadata.tags'),'[]'),
       (SELECT json_object('state',j.state,'progress',j.progress,'total',j.total,'error',j.last_error) FROM statistics_analysis_jobs j WHERE j.game_id=g.id AND j.movetext_revision=g.movetext_revision AND j.profile_id=(SELECT json_extract(identity_json,'$.profile_id') FROM statistics_engine_state WHERE id=1) ORDER BY j.id DESC LIMIT 1),
-      (SELECT identity_json IS NOT NULL FROM statistics_engine_state WHERE id=1)
-      {filter} ORDER BY json_extract(g.data,'$.started_at_ms') DESC,g.id DESC LIMIT ?9 OFFSET ?10");
+      (SELECT identity_json IS NOT NULL FROM statistics_engine_state WHERE id=1),
+      json_extract(g.data,'$.initial_seconds'),json_extract(g.data,'$.increment_seconds'),
+      (SELECT count(*) FROM json_each(d.data_json,'$.header.metadata.studio.entries') e WHERE json_extract(e.value,'$.critical')),
+      (SELECT coalesce(sum(json_array_length(e.value,'$.lines')),0) FROM json_each(d.data_json,'$.header.metadata.studio.entries') e WHERE json_extract(e.value,'$.critical')),
+      CASE WHEN r.reviewed THEN (SELECT count(*) FROM knowledge_documents k WHERE k.kind='study' AND json_extract(k.data_json,'$.header.metadata.review_source.document_id')=r.document_id) ELSE 0 END,
+      CASE WHEN r.reviewed THEN coalesce((SELECT idx.fen FROM knowledge_node_index idx JOIN json_each(d.data_json,'$.header.metadata.studio.entries') e ON idx.node_id=e.key WHERE idx.document_id=r.document_id AND json_extract(e.value,'$.critical') LIMIT 1),json_extract(g.data,'$.replay.nodes[#-1].fen')) END
+      {filter} {stage} ORDER BY json_extract(g.data,'$.started_at_ms') DESC,g.id DESC LIMIT ?12 OFFSET ?13");
     let mut statement = conn.prepare(&sql)?;
     let rows = statement
         .query_map(
@@ -147,6 +204,9 @@ pub fn list(conn: &Connection, request: ListRequest) -> Result<GamePage, AppErro
                 request.reviewed,
                 request.since_ms,
                 request.until_ms,
+                selected,
+                working,
+                opening_key,
                 request.limit.unwrap_or(25),
                 request.offset.unwrap_or(0)
             ],
@@ -157,6 +217,12 @@ pub fn list(conn: &Connection, request: ListRequest) -> Result<GamePage, AppErro
                     job.and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok());
                 let configured: bool = r.get(17)?;
                 Ok(GameRow {
+                    initial_seconds: r.get(18)?,
+                    increment_seconds: r.get(19)?,
+                    critical: r.get(20)?,
+                    lines: r.get(21)?,
+                    knowledge: r.get(22)?,
+                    preview: r.get(23)?,
                     game_id: r.get(0)?,
                     account_id: r.get(1)?,
                     source_revision: r.get(2)?,
@@ -198,12 +264,14 @@ pub fn list(conn: &Connection, request: ListRequest) -> Result<GamePage, AppErro
         accounts,
         selected_account_id: account_id,
         total,
+        counts,
+        opening_counts,
         rows,
         tags,
     })
 }
 
-fn owned_game(
+pub(crate) fn owned_game(
     conn: &Connection,
     id: &str,
     account_id: Option<&str>,
@@ -243,6 +311,7 @@ pub struct Review {
     pub node_id: String,
     pub source_nodes: Vec<SourceNode>,
     pub reviewed: bool,
+    pub knowledge: BTreeMap<String, Vec<String>>,
     pub analysis_status: String,
     #[serde(skip)]
     pub(crate) created: bool,
@@ -367,8 +436,18 @@ pub fn open(
         |row| row.get(0),
     )?;
     let status:Option<String>=tx.query_row("SELECT state FROM statistics_analysis_jobs WHERE game_id=?1 AND movetext_revision=?2 AND profile_id=(SELECT json_extract(identity_json,'$.profile_id') FROM statistics_engine_state WHERE id=1) ORDER BY id DESC LIMIT 1",params![game.id,game.movetext_revision],|r|r.get(0)).optional()?;
+    let mut knowledge = BTreeMap::<String, Vec<String>>::new();
+    let links=tx.prepare("SELECT id,json_extract(data_json,'$.header.metadata.review_source.node_id') FROM knowledge_documents WHERE kind='study' AND json_extract(data_json,'$.header.metadata.review_source.document_id')=?1 ORDER BY updated_at_ms DESC")?
+        .query_map([&document.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?)))?.collect::<Result<Vec<_>,_>>()?;
+    for (id, node) in links {
+        knowledge
+            .entry(node.unwrap_or_else(|| node_id.clone()))
+            .or_default()
+            .push(id);
+    }
     tx.commit()?;
     Ok(Review {
+        knowledge,
         game,
         document,
         chapter_id,
@@ -394,7 +473,10 @@ pub fn mark(
     reviewed: bool,
 ) -> Result<(), AppError> {
     let review = open(conn, game_id, account_id, Some(source_revision))?;
-    let changed=conn.execute("UPDATE game_review_documents SET reviewed=?1,updated_at_ms=?2 WHERE game_id=?3 AND account_id=?4 AND source_revision=?5 AND source_revision=(SELECT movetext_revision FROM statistics_games WHERE id=?3)",params![reviewed,store::now_ms(),game_id,review.game.account_id,source_revision])?;
+    if reviewed {
+        studio::complete(&review.game, &review.document)?;
+    }
+    let changed=conn.execute("UPDATE game_review_documents SET reviewed=?1,updated_at_ms=?2 WHERE game_id=?3 AND account_id=?4 AND source_revision=?5 AND source_revision=(SELECT movetext_revision FROM statistics_games WHERE id=?3) AND (SELECT revision FROM knowledge_documents WHERE id=document_id)=?6",params![reviewed,store::now_ms(),game_id,review.game.account_id,source_revision,review.document.revision])?;
     if changed != 1 {
         return Err(AppError::new(
             "conflict",
@@ -464,6 +546,8 @@ pub struct SaveKnowledgeRequest {
     pub node_id: String,
     pub title: String,
     pub scope: String,
+    pub end_id: Option<String>,
+    pub comment: Option<String>,
 }
 pub fn save_knowledge(
     conn: &Connection,
@@ -568,18 +652,67 @@ pub fn save_knowledge(
             title: request.title.trim().into(),
             initial_fen: node.fen.clone(),
             headers,
-            root: copied_node(node, node.ply, true, request.scope == "branch")?,
+            root: copied_node(
+                node,
+                node.ply,
+                true,
+                request.scope == "branch" && request.end_id.is_none(),
+            )?,
             source_pgn: None,
             links: vec![],
         }]
     };
+    if request.scope == "branch"
+        && let Some(end) = &request.end_id
+    {
+        let path = knowledge::node_path(node, end)?;
+        if path.is_empty() {
+            return Err(error("Выбери вариант"));
+        }
+        let mut src = node;
+        let mut dest = &mut chapters[0].root;
+        for index in path {
+            src = &src.children[index];
+            dest.children
+                .push(copied_node(src, node.ply, false, false)?);
+            dest = &mut dest.children[0];
+        }
+    }
+    if let Some(comment) = request.comment {
+        let dest = if request.scope == "game" {
+            let index = source
+                .chapters
+                .iter()
+                .position(|c| c.id == chapter.id)
+                .unwrap();
+            knowledge::at_mut(
+                &mut chapters[index].root,
+                &knowledge::node_path(&chapter.root, &node.id)?,
+            )
+        } else {
+            &mut chapters[0].root
+        };
+        if comment != dest.comments.join("\n") {
+            dest.comments = if comment.trim().is_empty() {
+                vec![]
+            } else {
+                vec![comment]
+            };
+        }
+    }
     for chapter in &mut chapters {
         chapter.links.extend(links.clone());
     }
     let now = store::now_ms();
     let mut metadata = BTreeMap::new();
-    metadata.insert("tags".into(), json!(knowledge::document_tags(&source)));
-    metadata.insert("review_source".into(),json!({"game_id":game.id,"account_id":game.account_id,"source_revision":game.movetext_revision,"document_id":source.id,"document_revision":source.revision}));
+    let position_tags = studio::tags(&source, &node.id)?;
+    let tags = if request.scope == "game" || position_tags.is_empty() {
+        knowledge::document_tags(&source)
+    } else {
+        position_tags
+    };
+    metadata.insert("tags".into(), json!(tags));
+    metadata.insert("review_source".into(),json!({"game_id":game.id,"account_id":game.account_id,"source_revision":game.movetext_revision,"document_id":source.id,"document_revision":source.revision,"node_id":node.id,"end_id":request.end_id}));
     let document = KnowledgeDocument {
         id: knowledge::new_id("knowledge")?,
         kind: "study".into(),
@@ -637,8 +770,8 @@ pub fn evaluate(
     node: &str,
     cancel: impl FnMut() -> bool,
 ) -> Result<LiveEvaluation, AppError> {
-    review_source(conn, id)?;
     let current = knowledge::load(conn, id, None)?;
+    studio::unlocked(conn, &current)?;
     if current.revision != revision {
         return Err(AppError::new(
             "conflict",
@@ -648,7 +781,7 @@ pub fn evaluate(
     let nav = knowledge::navigate(conn, id, chapter, node, Some(revision))?;
     let (evaluation, identity) =
         engine::evaluate_context(conn, &nav.initial_fen, &nav.path_uci, &nav.fen, cancel)?;
-    review_source(conn, id)?;
+    studio::unlocked(conn, &current)?;
     if knowledge::load(conn, id, None)?.revision != revision {
         return Err(AppError::new(
             "conflict",
@@ -707,6 +840,133 @@ mod tests {
     fn facts(conn: &Connection) -> Vec<String> {
         ["SELECT data FROM statistics_games ORDER BY id","SELECT raw_json||raw_pgn FROM statistics_payloads ORDER BY game_id,payload_revision","SELECT account_id||game_id||user_color||eligibility||evidence FROM statistics_account_games ORDER BY account_id,game_id","SELECT pgn FROM games ORDER BY id"].iter().flat_map(|sql|conn.prepare(sql).unwrap().query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<Result<Vec<_>,_>>().unwrap()).collect()
     }
+    fn grade_all(
+        conn: &Connection,
+        mut doc: KnowledgeDocument,
+        nodes: &[SourceNode],
+    ) -> KnowledgeDocument {
+        for n in &nodes[1..] {
+            doc = studio::edit(
+                conn,
+                studio::Change {
+                    document_id: doc.id,
+                    expected_revision: doc.revision,
+                    node_id: n.node_id.clone(),
+                    action: studio::Action::Grade {
+                        value: Some("ok".into()),
+                    },
+                },
+            )
+            .unwrap();
+        }
+        doc
+    }
+    #[test]
+    fn forecasts_share_nodes_but_not_scores_and_cannot_unlock_analysis() {
+        use studio::{Action, Change, edit};
+        let (_dir, conn, game) = fixture();
+        let review = open(&conn, &game.id, None, None).unwrap();
+        let id = &review.document.id;
+        let anchor = &review.source_nodes[1].node_id;
+        let change = |expected_revision, action| Change {
+            document_id: id.clone(),
+            node_id: anchor.clone(),
+            expected_revision,
+            action,
+        };
+        let save = |rev, reply: &str, guess| {
+            edit(
+                &conn,
+                change(
+                    rev,
+                    Action::Line {
+                        previous: None,
+                        moves: vec!["c7c5".into(), reply.into()],
+                        guess,
+                    },
+                ),
+            )
+        };
+        assert!(save(1, "e2e6", 0).is_err());
+        let a = save(1, "g1f3", 100).unwrap();
+        assert!(save(1, "b1c3", 10).is_err());
+        assert!(save(a.revision, "g1f3", 0).is_err());
+        let b = save(a.revision, "b1c3", -220).unwrap();
+        let lines = &b.metadata["studio"]["entries"][anchor]["lines"];
+        assert_eq!(lines[0]["guess"], 100);
+        assert_eq!(lines[1]["guess"], -220);
+        assert!(mark(&conn, &game.id, None, game.movetext_revision, true).is_err());
+        assert!(
+            evaluate(&conn, id, b.revision, &review.chapter_id, anchor, || false)
+                .unwrap_err()
+                .message
+                .contains("оцени")
+        );
+        let selected = save_knowledge(
+            &conn,
+            SaveKnowledgeRequest {
+                document_id: id.clone(),
+                expected_revision: b.revision,
+                chapter_id: review.chapter_id.clone(),
+                node_id: anchor.clone(),
+                title: "Линия".into(),
+                scope: "branch".into(),
+                end_id: Some(lines[1]["end_id"].as_str().unwrap().into()),
+                comment: Some("Только этот вариант".into()),
+            },
+        )
+        .unwrap();
+        let root = &selected.chapters[0].root;
+        assert_eq!(root.children.len(), 1);
+        assert_eq!(root.children[0].children.len(), 1);
+        assert_eq!(root.children[0].children[0].san.as_deref(), Some("Nc3"));
+        let c = edit(
+            &conn,
+            change(
+                b.revision,
+                Action::Remove {
+                    end_id: lines[0]["end_id"].as_str().unwrap().into(),
+                },
+            ),
+        )
+        .unwrap();
+        assert!(find_node(&c.chapters[0].root, lines[0]["end_id"].as_str().unwrap()).is_none());
+        assert!(find_node(&c.chapters[0].root, lines[1]["end_id"].as_str().unwrap()).is_some());
+        let incomplete = grade_all(
+            &conn,
+            c,
+            &review.source_nodes[..review.source_nodes.len() - 1],
+        );
+        assert!(mark(&conn, &game.id, None, game.movetext_revision, true).is_err());
+        let mut last = change(
+            incomplete.revision,
+            Action::Grade {
+                value: Some("?!".into()),
+            },
+        );
+        last.node_id = review.source_nodes.last().unwrap().node_id.clone();
+        let done = edit(&conn, last).unwrap();
+        mark(&conn, &game.id, None, game.movetext_revision, true).unwrap();
+        assert!(studio::unlocked(&conn, &done).is_ok());
+        let page = list(
+            &conn,
+            ListRequest {
+                reviewed: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                page.rows[0].lines,
+                page.rows[0].knowledge,
+                page.rows[0].critical
+            ),
+            (1, 1, 1)
+        );
+        let resumed = edit(&conn, change(done.revision, Action::Grade { value: None })).unwrap();
+        assert!(studio::unlocked(&conn, &resumed).is_err());
+    }
     #[test]
     fn review_is_idempotent_and_edits_never_change_played_material() {
         let (_dir, conn, game) = fixture();
@@ -747,6 +1007,7 @@ mod tests {
             },
         )
         .unwrap();
+        let changed = grade_all(&conn, changed, &review.source_nodes);
         mark(
             &conn,
             &game.id,
@@ -854,7 +1115,7 @@ mod tests {
             )
             .unwrap()
             .total,
-            2
+            0
         );
         assert_eq!(
             list(
@@ -915,6 +1176,7 @@ mod tests {
             },
         )
         .unwrap();
+        original.document = grade_all(&conn, original.document, &original.source_nodes);
         mark(
             &conn,
             &game.id,
@@ -1052,6 +1314,8 @@ mod tests {
                 node_id: alternate.id.clone(),
                 title: "Сицилианская структура".into(),
                 scope: "branch".into(),
+                end_id: None,
+                comment: None,
             },
         )
         .unwrap();
@@ -1103,6 +1367,8 @@ mod tests {
                     node_id: node.id.clone(),
                     title: format!("Sicilian {scope}"),
                     scope: scope.into(),
+                    end_id: None,
+                    comment: None,
                 },
             )
             .unwrap();
@@ -1133,6 +1399,8 @@ mod tests {
                 node_id: review.node_id,
                 title: "My preparation".into(),
                 scope: "game".into(),
+                end_id: None,
+                comment: None,
             },
         )
         .unwrap();

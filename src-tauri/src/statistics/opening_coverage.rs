@@ -6,7 +6,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-pub const VERSION: &str = "observed-own-decisions-v1";
+pub const VERSION: &str = "observed-own-decisions-v2";
 pub const SOURCE: &str = "active-attached-repertoire";
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -76,12 +76,14 @@ impl PreparedChoices {
              FROM knowledge_node_index n JOIN knowledge_documents d ON d.id=n.document_id
              WHERE d.kind IN ('repertoire','study') AND d.side IN (?1,'both') AND n.document_revision=d.revision
                AND json_extract(d.data_json,'$.header.metadata.repertoire_attachment.active')=1
-               AND n.parent_position_key IS NOT NULL AND n.uci IS NOT NULL",
+                AND n.parent_position_key IS NOT NULL AND n.uci IS NOT NULL
+                AND (n.excluded_sides & ?2)=0",
         )?;
         let choices = statement
-            .query_map([color], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
+            .query_map(
+                params![color, crate::knowledge::prepared_mask(color)],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )?
             .collect::<Result<HashSet<_>, _>>()?;
         Ok(Self { choices, documents })
     }
@@ -207,6 +209,35 @@ mod tests {
         let result = OpeningCoverage::summarize(ids, &counts, depth, prepared.documents);
         assert_eq!(conn.total_changes(), before);
         result
+    }
+    #[test]
+    fn upgrades_annotated_documents_without_counting_a_refuted_move() {
+        let (dir, conn) = db();
+        let ids = [game(&conn, "fool", "1.f3 e5 2.g4 Qh4# 0-1", "white")];
+        conn.execute_batch(
+            "DROP TABLE knowledge_card_reviews;DROP TABLE knowledge_tag_colors;DROP TABLE knowledge_relations;
+            DROP TABLE practice_attempts;DROP TABLE practice_items;DROP TABLE practice_causes;
+            ALTER TABLE knowledge_node_index DROP COLUMN excluded_sides;PRAGMA user_version=11;",
+        )
+        .unwrap();
+        let doc = repertoire(&conn, "both", "1.f3 e5 2.e4 (2.g4?? Qh4#) *", true);
+        drop(conn);
+        let conn = crate::storage::open(&dir.path().join("coverage.sqlite3")).unwrap();
+        assert_eq!(knowledge::load(&conn, &doc.id, None).unwrap(), doc);
+        assert_eq!(count(&conn, &ids, "white", 15).covered_decisions, 1);
+        assert!(
+            !knowledge::overlay(&conn, &[doc.id])
+                .unwrap()
+                .iter()
+                .any(|p| p.uci == "g2g4")
+        );
+        let black = PreparedChoices::load(&conn, "black").unwrap();
+        assert!(black.choices.iter().any(|(_, uci)| uci == "d8h4"));
+        assert!(std::fs::read_dir(dir.path()).unwrap().flatten().any(|p| {
+            p.file_name()
+                .to_string_lossy()
+                .contains("before-practice-v11")
+        }));
     }
     #[test]
     fn only_active_own_side_documents_cover_exact_position_and_played_move() {

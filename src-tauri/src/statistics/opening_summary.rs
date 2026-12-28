@@ -3,6 +3,7 @@ use super::{
     chess,
     opening_coverage::{OpeningCoverage, PreparedChoices},
     preferences, store,
+    types::StatisticsFilter,
 };
 use crate::domain::AppError;
 use rusqlite::Connection;
@@ -22,6 +23,8 @@ pub struct OpeningSummaryRow {
     pub score: f64,
     /// Exact membership: similarly named openings never bleed into this row's graph.
     pub game_ids: Vec<String>,
+    /// Factual path to the classified position, not necessarily the catalogue move order.
+    pub graph_line: Vec<String>,
     pub preview_fen: Option<String>,
     pub preview_last_move: Option<[String; 2]>,
     pub preview_pgn: Option<String>,
@@ -70,16 +73,32 @@ pub fn query(
     } else {
         None
     };
-    let summary = query_snapshot(conn, account_id, color)?;
+    let summary = query_snapshot(conn, account_id, color, &StatisticsFilter::default())?;
     if let Some(transaction) = transaction {
         transaction.commit()?;
     }
     Ok(summary)
 }
+#[derive(Serialize)]
+pub struct OpeningTables {
+    pub white: OpeningSummary,
+    pub black: OpeningSummary,
+}
+pub fn tables(conn: &Connection, filter: &StatisticsFilter) -> Result<OpeningTables, AppError> {
+    let transaction = conn.unchecked_transaction()?;
+    let side = |color| query_snapshot(conn, filter.account_id.as_deref(), color, filter);
+    let tables = OpeningTables {
+        white: side("white")?,
+        black: side("black")?,
+    };
+    transaction.commit()?;
+    Ok(tables)
+}
 fn query_snapshot(
     conn: &Connection,
     account_id: Option<&str>,
     color: &str,
+    filter: &StatisticsFilter,
 ) -> Result<OpeningSummary, AppError> {
     if !matches!(color, "white" | "black") {
         return Err(AppError::new("validation", "Выберите белые или чёрные"));
@@ -107,20 +126,32 @@ fn query_snapshot(
            AND json_extract(sg.data,'$.variant')='standard'
            AND json_extract(sg.data,'$.result') IN ('1-0','0-1','1/2-1/2')
            AND json_array_length(json_extract(sg.data,'$.replay.nodes'))>=2
+           AND (?3 IS NULL OR json_extract(sg.data,'$.speed')=?3)
+           AND (?4 IS NULL OR coalesce(json_extract(sg.data,'$.finished_at_ms'),
+             json_extract(sg.data,'$.last_move_at_ms'),json_extract(sg.data,'$.started_at_ms'))>=?4)
          ORDER BY sg.id",
     )?;
-    let games = statement.query_map(rusqlite::params![selected_account_id, color], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get::<_, Option<String>>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, Option<String>>(4)?,
-            row.get::<_, Option<String>>(5)?,
-            row.get::<_, Option<String>>(6)?,
-        ))
-    })?;
+    let games = statement.query_map(
+        rusqlite::params![selected_account_id, color, filter.speed, filter.since_ms],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+            ))
+        },
+    )?;
     let mut grouped = BTreeMap::new();
+    let mut opening_path = conn.prepare(
+        "SELECT json_group_array(json_extract(n.value,'$.uci') ORDER BY n.key)
+         FROM statistics_games sg, json_each(sg.data,'$.replay.nodes') n
+         WHERE sg.id=?1 AND n.key BETWEEN 1 AND json_extract(sg.data,'$.replay.opening.ply')
+           AND json_extract(n.value,'$.uci') IS NOT NULL",
+    )?;
     let mut total_games = 0;
     for game in games {
         let (id, eco, name, result, fallback_fen, fallback_uci, fallback_key) = game?;
@@ -146,6 +177,7 @@ fn query_snapshot(
                     losses: 0,
                     score: 0.,
                     game_ids: Vec::new(),
+                    graph_line: Vec::new(),
                     preview_source: preview_fen
                         .as_ref()
                         .map(|_| "lichess-chess-openings".to_owned()),
@@ -160,6 +192,10 @@ fn query_snapshot(
                     ),
                 }
             });
+        if row.games == 0 && fallback_key.is_some() {
+            let line: String = opening_path.query_row([&id], |r| r.get(0))?;
+            row.graph_line = serde_json::from_str(&line)?;
+        }
         if row.preview_fen.is_none() {
             row.preview_fen = observed_preview(fallback_fen.as_deref(), fallback_key.as_deref());
             if row.preview_fen.is_some() {
@@ -350,6 +386,26 @@ mod tests {
             Some(["c7".to_owned(), "c5".to_owned()])
         );
         assert_eq!(w.preview_pgn.as_deref(), Some("1. e4 c5"));
+        let filter = StatisticsFilter {
+            account_id: Some("a".into()),
+            ..Default::default()
+        };
+        let both = tables(&conn, &filter).unwrap();
+        assert_eq!(both.white.rows[0].graph_line, ["e2e4", "c7c5"]);
+        assert_eq!(both.black.rows[0].game_ids, b.game_ids);
+        conn.execute("UPDATE statistics_games SET data=json_set(data,'$.speed','blitz','$.started_at_ms',5,'$.finished_at_ms',20) WHERE id='black-example'",[]).unwrap();
+        let mut selected = StatisticsFilter {
+            speed: Some("blitz".into()),
+            since_ms: Some(20),
+            ..filter
+        };
+        let filtered = tables(&conn, &selected).unwrap();
+        assert_eq!(
+            (filtered.white.total_games, filtered.black.total_games),
+            (0, 1)
+        );
+        selected.since_ms = Some(21);
+        assert_eq!(tables(&conn, &selected).unwrap().black.total_games, 0);
         assert_eq!(white.coverage_depth_moves, 15);
         preferences::save(
             &conn,

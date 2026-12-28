@@ -167,92 +167,165 @@ pub fn evaluate_context(
     if history.len() > 512 || initial.contains(['\r', '\n']) || fen.contains(['\r', '\n']) {
         return Err(error("Некорректный контекст разбора"));
     }
-    let config = configuration(conn)?;
-    let raw: Option<String> = conn.query_row(
-        "SELECT identity_json FROM statistics_engine_state WHERE id=1",
-        [],
-        |r| r.get(0),
-    )?;
-    let mut identity: EngineIdentity =
-        serde_json::from_str(&raw.ok_or_else(|| error("Настройте Stockfish в разделе «Движок»"))?)?;
-    let path = Path::new(&config.path);
-    if !path.is_absolute() || !path.is_file() || hash_file(path)? != identity.binary_hash {
-        return Err(error(
-            "Stockfish изменён или недоступен. Проверьте настройки движка.",
-        ));
+    let mut search = InteractiveSearch::new(conn, false)?;
+    let evaluation = search.evaluate(conn, initial, history, fen, None, cancel)?;
+    Ok((evaluation, search.identity))
+}
+
+/// Reuse a single verified, bounded UCI process across a calculation attempt.
+/// Each node still has its own full-history, searchmove-aware cache identity.
+pub(crate) struct InteractiveSearch {
+    pub identity: EngineIdentity,
+    path: String,
+    process: Option<UciProcess>,
+    nodes: u64,
+    movetime: u64,
+}
+impl InteractiveSearch {
+    pub(crate) fn new(conn: &Connection, practice: bool) -> Result<Self, AppError> {
+        Self::configured(conn, practice, false)
     }
-    verify_network_files(&identity)?;
-    let (nodes, movetime) = config.budgets()?;
-    let nodes = nodes.min(20_000_000);
-    let movetime = movetime.min(5_000);
-    identity.profile_id = digest(&serde_json::to_vec(&(
-        &identity.profile_id,
-        "review-live-v1",
-        nodes,
-        movetime,
-    ))?);
-    let (key, context) = cache_key(&identity, initial, history, None)?;
-    let cached:Option<(String,String)>=conn.query_row("SELECT context_json,evaluation_json FROM statistics_engine_observations WHERE cache_key=?1",[&key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
-    if let Some((canonical, raw)) = cached
-        && canonical == context
-    {
-        let mut evaluation: PositionEvaluation = serde_json::from_str(&raw)?;
-        evaluation.ply = history.len() as u32;
-        return Ok((evaluation, identity));
+    /// The whole-game review uses the normal analysis budget and observation
+    /// identity, so completed statistics searches can be reused verbatim.
+    pub(crate) fn for_review(conn: &Connection) -> Result<Self, AppError> {
+        Self::configured(conn, false, true)
     }
-    let pov = if fen.split_whitespace().nth(1) == Some("b") {
-        "black"
-    } else {
-        "white"
-    };
-    let (evaluation, raw) = if let Some(outcome) = chess::terminal_outcome(fen) {
-        (
-            PositionEvaluation {
-                ply: history.len() as u32,
-                wdl: Some(match outcome.as_str() {
-                    "white" => [1000, 0, 0],
-                    "black" => [0, 0, 1000],
-                    _ => [0, 1000, 0],
-                }),
-                score_kind: "terminal".into(),
-                stop_reason: "terminal_rules".into(),
-                root_pov: pov.into(),
-                terminal_outcome: Some(outcome),
-                complete: true,
-                ..Default::default()
+    fn configured(conn: &Connection, practice: bool, whole_game: bool) -> Result<Self, AppError> {
+        let config = configuration(conn)?;
+        let raw: Option<String> = conn.query_row(
+            "SELECT identity_json FROM statistics_engine_state WHERE id=1",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut identity: EngineIdentity = serde_json::from_str(
+            &raw.ok_or_else(|| error("Настройте Stockfish в разделе «Движок»"))?,
+        )?;
+        let path = Path::new(&config.path);
+        if !path.is_absolute() || !path.is_file() || hash_file(path)? != identity.binary_hash {
+            return Err(error(
+                "Stockfish изменён или недоступен. Проверьте настройки движка.",
+            ));
+        }
+        verify_network_files(&identity)?;
+        let (nodes, movetime) = config.budgets()?;
+        if whole_game {
+            let manifest = config
+                .syzygy_path
+                .as_deref()
+                .filter(|p| !p.trim().is_empty())
+                .map(super::engine_metrics::tablebase_manifest)
+                .transpose()
+                .map_err(error)?;
+            if manifest != identity.tablebase_manifest {
+                return Err(error("Набор Syzygy изменился. Сохрани настройки движка."));
+            }
+            return Ok(Self {
+                identity,
+                path: config.path,
+                process: None,
+                nodes,
+                movetime,
+            });
+        }
+        let nodes = nodes.min(if practice { 350_000 } else { 20_000_000 });
+        let movetime = movetime.min(if practice { 1000 } else { 5_000 });
+        identity.profile_id = digest(&serde_json::to_vec(&(
+            &identity.profile_id,
+            if practice {
+                "practice-v1"
+            } else {
+                "review-live-v1"
             },
-            "terminal-rules".into(),
-        )
-    } else {
+            nodes,
+            movetime,
+        ))?);
+        Ok(Self {
+            identity,
+            path: config.path,
+            process: None,
+            nodes,
+            movetime,
+        })
+    }
+    pub(crate) fn evaluate(
+        &mut self,
+        conn: &Connection,
+        initial: &str,
+        history: &[String],
+        fen: &str,
+        restriction: Option<&str>,
+        mut cancel: impl FnMut() -> bool,
+    ) -> Result<PositionEvaluation, AppError> {
+        if cancel() {
+            return Err(interrupted());
+        }
+        let identity = &self.identity;
+        let (key, context) = cache_key(identity, initial, history, restriction)?;
+        let cached:Option<(String,String)>=conn.query_row("SELECT context_json,evaluation_json FROM statistics_engine_observations WHERE cache_key=?1",[&key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        if let Some((canonical, raw)) = cached
+            && canonical == context
+        {
+            let mut evaluation: PositionEvaluation = serde_json::from_str(&raw)?;
+            evaluation.ply = history.len() as u32;
+            return Ok(evaluation);
+        }
+        let pov = if fen.split_whitespace().nth(1) == Some("b") {
+            "black"
+        } else {
+            "white"
+        };
+        let (evaluation, raw) = if let Some(outcome) = chess::terminal_outcome(fen) {
+            (
+                PositionEvaluation {
+                    ply: history.len() as u32,
+                    wdl: Some(match outcome.as_str() {
+                        "white" => [1000, 0, 0],
+                        "black" => [0, 0, 1000],
+                        _ => [0, 1000, 0],
+                    }),
+                    score_kind: "terminal".into(),
+                    stop_reason: "terminal_rules".into(),
+                    root_pov: pov.into(),
+                    terminal_outcome: Some(outcome),
+                    complete: true,
+                    ..Default::default()
+                },
+                "terminal-rules".into(),
+            )
+        } else {
+            if cancel() {
+                return Err(AppError::new("cancelled", "Анализ отменён"));
+            }
+            if self.process.is_none() {
+                let mut engine = UciProcess::start(Path::new(&self.path))?;
+                let (name, _, available) = engine.handshake()?;
+                if name != identity.name || !available.contains_key("UCI_ShowWDL") {
+                    return Err(error(
+                        "Конфигурация Stockfish не соответствует сохранённому профилю",
+                    ));
+                }
+                engine.configure(&identity.options)?;
+                self.process = Some(engine);
+            }
+            self.process.as_mut().expect("started above").search(
+                initial,
+                history,
+                pov,
+                history.len() as u32,
+                restriction,
+                self.nodes,
+                self.movetime,
+                &mut cancel,
+            )?
+        };
         if cancel() {
             return Err(AppError::new("cancelled", "Анализ отменён"));
         }
-        let mut engine = UciProcess::start(path)?;
-        let (name, _, available) = engine.handshake()?;
-        if name != identity.name || !available.contains_key("UCI_ShowWDL") {
-            return Err(error(
-                "Конфигурация Stockfish не соответствует сохранённому профилю",
-            ));
+        if evaluation.complete && evaluation.bound.is_none() {
+            conn.execute("INSERT INTO statistics_engine_observations(cache_key,context_json,evaluation_json,raw_info,created_at_ms) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(cache_key) DO UPDATE SET context_json=excluded.context_json,evaluation_json=excluded.evaluation_json,raw_info=excluded.raw_info,created_at_ms=excluded.created_at_ms",params![key,context,serde_json::to_string(&evaluation)?,raw,now()])?;
         }
-        engine.configure(&identity.options)?;
-        engine.search(
-            initial,
-            history,
-            pov,
-            history.len() as u32,
-            None,
-            nodes,
-            movetime,
-            &mut cancel,
-        )?
-    };
-    if cancel() {
-        return Err(AppError::new("cancelled", "Анализ отменён"));
+        Ok(evaluation)
     }
-    if evaluation.complete && evaluation.bound.is_none() {
-        conn.execute("INSERT INTO statistics_engine_observations(cache_key,context_json,evaluation_json,raw_info,created_at_ms) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(cache_key) DO UPDATE SET context_json=excluded.context_json,evaluation_json=excluded.evaluation_json,raw_info=excluded.raw_info,created_at_ms=excluded.created_at_ms",params![key,context,serde_json::to_string(&evaluation)?,raw,now()])?;
-    }
-    Ok((evaluation, identity))
 }
 pub fn validate_config(config: &EngineConfig) -> Result<EngineIdentity, AppError> {
     config.budgets()?;

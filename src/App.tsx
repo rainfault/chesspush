@@ -1,6 +1,8 @@
 import { Repertoire, type RepertoireTarget } from "./knowledge/Repertoire";
 import { Knowledge, type KnowledgeTarget } from "./knowledge/Knowledge";
 import { GameReview } from "./review/GameReview";
+import { Practice } from "./practice/Practice";
+import type { Target } from "./practice/api";
 import type { ReviewTarget } from "./review/api";
 import { initializeProfileUi } from "./profile/api";
 import type { DocumentPosition } from "./knowledge/types";
@@ -11,6 +13,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Databases } from "./Databases";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
+import { applyAppearance, loadAppearance } from "./chess/appearance";
 import { errorMessage } from "./api";
 import {
   authenticate,
@@ -26,6 +29,7 @@ const pages = [
   ["home", "Главная"],
   ["statistics", "Статистика"],
   ["review", "Разбор партий"],
+  ["practice", "Тренировки"],
   ["repertoire", "Репертуар"],
   ["knowledge", "Знания"],
   ["databases", "Парсер ZST"],
@@ -64,6 +68,7 @@ export function App() {
 }
 
 function AppWorkspace() {
+  useEffect(() => applyAppearance(loadAppearance()), []);
   const [page, setPage] = useState("home");
   const [sectionRequest, setSectionRequest] = useState(0);
   const [section, setSection] = useState("openings");
@@ -71,6 +76,11 @@ function AppWorkspace() {
   const [repertoireTarget, setRepertoireTarget] = useState<RepertoireTarget>();
   const [knowledgeTarget, setKnowledgeTarget] = useState<KnowledgeTarget>();
   const [reviewTarget, setReviewTarget] = useState<ReviewTarget>();
+  const [practiceTarget, setPracticeTarget] = useState<Target>();
+  function train(target: Target) {
+    setPracticeTarget({ ...target, requestId: Date.now() });
+    setPage("practice");
+  }
   const [openPositionRequest, setOpenPositionRequest] =
     useState<DocumentPosition>();
   const openSettings = (tab = "account") => {
@@ -273,6 +283,7 @@ function AppWorkspace() {
           />
         )}
         <GameReview
+          onPractice={train}
           active={page === "review" && !restoring}
           account={account}
           initialTarget={reviewTarget}
@@ -287,6 +298,43 @@ function AppWorkspace() {
             openMap();
           }}
         />
+        <Practice
+          active={page === "practice" && !restoring && !settings}
+          target={practiceTarget}
+          onEngine={() => openSettings("engine")}
+          onGames={() => setPage("review")}
+          onKnowledge={() => setPage("knowledge")}
+          onSource={(source) => {
+            if (source.type === "game") {
+              setReviewTarget({
+                accountId: source.account_id,
+                gameId: source.game_id,
+                revision: source.revision,
+                ply: source.ply,
+                requestId: Date.now(),
+              });
+              setPage("review");
+            } else if (source.review) {
+              setReviewTarget({
+                accountId: source.review.account_id,
+                gameId: source.review.game_id,
+                revision: source.review.revision,
+                variation: source,
+                requestId: Date.now(),
+              });
+              setPage("review");
+            } else {
+              setKnowledgeTarget({
+                documentId: source.document_id,
+                chapterId: source.chapter_id,
+                nodeId: source.node_id,
+                expectedRevision: source.revision,
+                requestId: Date.now(),
+              });
+              setPage("knowledge");
+            }
+          }}
+        />
         <div hidden={page !== "repertoire"}>
           <Repertoire
             active={page === "repertoire" && !restoring}
@@ -297,8 +345,9 @@ function AppWorkspace() {
             }}
           />
         </div>
-        <div hidden={page !== "knowledge"}>
+        <div className="knowledge-studio" hidden={page !== "knowledge"}>
           <Knowledge
+            onPractice={train}
             active={page === "knowledge" && !restoring}
             initialTarget={knowledgeTarget}
             onOpenRepertoire={(target) => {
