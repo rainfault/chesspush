@@ -118,11 +118,20 @@ export function notationEntries(chapter: KnowledgeChapter): NotationEntry[] {
   return entries;
 }
 
-export function moveLabel(node: Pick<VariationNode, "san" | "fen">) {
-  if (!node.san) return "Начало";
+// The side to move in a node's FEN is the opponent of the player who moved.
+// The chapter may start on either side, at any fullmove number.
+export function moveInfo(node: Pick<VariationNode, "fen">) {
   const fields = node.fen.split(/\s+/);
   const fullmove = Number(fields[5] ?? 1);
-  return fields[1] === "b"
-    ? `${fullmove}. ${node.san}`
-    : `${Math.max(1, fullmove - 1)}… ${node.san}`;
+  const white = fields[1] === "b";
+  const number = white ? fullmove : Math.max(1, fullmove - 1);
+  return {
+    number,
+    side: white ? "white" : "black",
+    prefix: `${number}${white ? "." : "…"}`,
+  } as const;
+}
+
+export function moveLabel(node: Pick<VariationNode, "san" | "fen">) {
+  return node.san ? `${moveInfo(node).prefix} ${node.san}` : "Начало";
 }

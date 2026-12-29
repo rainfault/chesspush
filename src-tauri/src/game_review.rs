@@ -1410,86 +1410,41 @@ mod tests {
         assert_eq!(prepared.chapters, study.chapters);
         let combined = knowledge::fragments::combined(&conn, "white").unwrap();
         assert!(!combined.chapters.is_empty());
-        let scope = knowledge::training::Scope {
-            side: "white".into(),
-            source_document_id: Some(study.id.clone()),
-            chapter_id: Some(study.chapters[0].id.clone()),
-            node_id: None,
-        };
-        let overview = knowledge::training::overview(&conn, scope.clone()).unwrap();
-        assert!(overview.new_positions > 0);
-        let initial = knowledge::training::start(
-            &conn,
-            knowledge::training::StartRequest {
-                scope: scope.clone(),
-                mode: "srs".into(),
-                restart: false,
-                new_limit: 5,
-            },
-        )
-        .unwrap();
-        // Learn the source choices, then score an actual recall. A nonempty
-        // FSRS memory and attempts must survive attachment lifecycle changes.
-        let mut view = initial.clone();
-        for _ in 0..30 {
-            let scheduled: i64 = conn
-                .query_row(
-                    "SELECT count(*) FROM repertoire_training_srs WHERE stability IS NOT NULL",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            if scheduled > 0 {
-                break;
-            }
-            view = if matches!(view.feedback.as_str(), "correct" | "assisted") {
-                knowledge::training::next(&conn, &view.id).unwrap()
-            } else {
-                let prompt = view.prompt.as_ref().unwrap();
-                let uci = find_node(&study.chapters[0].root, &prompt.node_id)
-                    .expect("source-scoped training preserves knowledge node IDs")
-                    .children[0]
-                    .uci
-                    .clone()
-                    .unwrap();
-                knowledge::training::answer(&conn, &view.id, &uci).unwrap()
-            };
-        }
+        conn.execute_batch(include_str!("../tests/fixtures/legacy_training.sql"))
+            .unwrap();
         let training_snapshot = |conn: &Connection| {
-            ["SELECT json_array(decision_id,side,position_key,solution_key,repetitions,interval_days,ease,due_at_ms,last_review_at_ms,stability,difficulty,scheduler_version) FROM repertoire_training_srs ORDER BY decision_id", "SELECT json_array(id,session_id,decision_id,answered_at_ms,kind,uci,grade) FROM repertoire_training_reviews ORDER BY id"].iter().map(|sql|conn.prepare(sql).unwrap().query_map([], |r|r.get::<_,String>(0)).unwrap().collect::<Result<Vec<_>,_>>().unwrap()).collect::<Vec<_>>()
+            [
+                "SELECT json_array(decision_id,side,position_key,solution_key,repetitions,interval_days,ease,due_at_ms,last_review_at_ms,stability,difficulty,scheduler_version) FROM repertoire_training_srs ORDER BY decision_id",
+                "SELECT json_array(id,session_id,decision_id,answered_at_ms,kind,uci,grade) FROM repertoire_training_reviews ORDER BY id",
+                "SELECT json_array(id,scope_key,mode,state_json,created_at_ms,updated_at_ms) FROM repertoire_training_sessions ORDER BY id",
+            ]
+            .map(|sql| {
+                conn.prepare(sql)
+                    .unwrap()
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap()
+            })
         };
         let memory = training_snapshot(&conn);
-        assert!(!memory[0].is_empty());
-        assert!(memory[1].len() > 1);
-        let before_detach = knowledge::training::overview(&conn, scope.clone()).unwrap();
-        let retained = conn
-            .query_row(
-                "SELECT state_json FROM repertoire_training_sessions WHERE id=?1",
-                [&initial.id],
-                |r| r.get::<_, String>(0),
-            )
-            .unwrap();
+        assert!(memory.iter().all(|rows| !rows.is_empty()));
         let detached =
             knowledge::fragments::set_attachment(&conn, &prepared.id, prepared.revision, false)
                 .unwrap();
-        assert!(knowledge::training::overview(&conn, scope.clone()).is_err());
+        assert!(
+            knowledge::fragments::combined(&conn, "white")
+                .unwrap()
+                .chapters
+                .is_empty()
+        );
+        assert_eq!(training_snapshot(&conn), memory);
         let restored = use_repertoire(&conn, &study.id, detached.revision, "white").unwrap();
         assert_eq!(restored.id, prepared.id);
-        assert_eq!(
-            knowledge::training::overview(&conn, scope)
-                .unwrap()
-                .new_positions,
-            before_detach.new_positions
-        );
-        assert_eq!(
-            conn.query_row(
-                "SELECT state_json FROM repertoire_training_sessions WHERE id=?1",
-                [&initial.id],
-                |r| r.get::<_, String>(0)
-            )
-            .unwrap(),
-            retained
-        );
+        let reattached = knowledge::fragments::combined(&conn, "white").unwrap();
+        assert_eq!(reattached.chapters.len(), combined.chapters.len());
+        // The link points at the new revision; the prepared tree stays the same.
+        assert_eq!(reattached.chapters[0].root, combined.chapters[0].root);
         assert_eq!(training_snapshot(&conn), memory);
         knowledge::delete_study(&conn, &restored.id, restored.revision).unwrap();
         assert_eq!(training_snapshot(&conn), memory);

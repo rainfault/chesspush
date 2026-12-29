@@ -6,11 +6,20 @@ import type {
 } from "../types";
 import { loadDocument } from "../api";
 import { indexChapter } from "../navigation";
-import { kinds, type Entry, type Note, type Example } from "./material";
+import {
+  kinds,
+  type Entry,
+  type LibraryEntry,
+  type Note,
+  type Example,
+} from "./material";
 import type { Colors } from "./Tags";
 import { colorChanges } from "./recovery";
 
-type Row = Omit<Entry, "metadata"> & { category: string; tags: string[] };
+type Row = Omit<LibraryEntry, "metadata"> & {
+  category: string;
+  tags: string[];
+};
 export async function library() {
   const { entries, colors } = await invoke<{
     entries: Row[];
@@ -39,8 +48,8 @@ export async function loadStudy(entry: Entry): Promise<Note> {
     return { ...c, focus: id && indexChapter(c).has(id) ? id : c.root.id };
   });
   return {
-    ...entry,
     ...doc,
+    related: entry.related,
     chapters,
     metadata: {
       ...doc.metadata,

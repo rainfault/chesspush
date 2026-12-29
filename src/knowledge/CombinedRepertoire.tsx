@@ -27,11 +27,6 @@ interface Props {
   onClose: () => void;
   onExport: () => void;
   onOpenSource: (source: SourceNode) => void;
-  onTrain: (
-    chapterId: string,
-    nodeId: string,
-    sourceDocumentId?: string,
-  ) => void;
 }
 
 /** Read-only presentation of the very same native VariationTree as the editor. */
@@ -40,7 +35,6 @@ export function CombinedRepertoire({
   onClose,
   onExport,
   onOpenSource,
-  onTrain,
 }: Props) {
   const [chapterId, setChapterId] = useState(document.chapters[0]?.id ?? "");
   const catalog = useMemo(() => repertoireChapters(document), [document]);
@@ -165,15 +159,6 @@ export function CombinedRepertoire({
       <header>
         <button onClick={onClose}>← К файлам</button>
         <h1>{choice?.title ?? document.title}</h1>
-        <button
-          className="primary"
-          disabled={!chapter || !node || sourceLoading}
-          onClick={() =>
-            chapter && node && onTrain(chapter.id, node.id, choice?.document_id)
-          }
-        >
-          Тренировать ветку
-        </button>
         <button onClick={onExport}>
           {choice ? "Экспорт общего PGN" : "Экспорт PGN"}
         </button>

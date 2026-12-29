@@ -6,9 +6,9 @@ import { join, resolve } from "node:path";
 
 if (!process.env.CHESSPUSH_TEST_DATA || !process.env.CHESSPUSH_TEST_CDP)
   throw new Error(
-    "Run tools/check-repertoire-training.mjs with CHESSPUSH_TRAINING_TEST_SCRIPT=tests/knowledge-graph-native.mjs",
+    "Run node tools/check-isolated-native.mjs tests/knowledge-graph-native.mjs",
   );
-const artifacts = resolve(process.env.CHESSPUSH_TRAINING_ARTIFACTS);
+const artifacts = resolve(process.env.CHESSPUSH_TEST_ARTIFACTS);
 await mkdir(artifacts, { recursive: true });
 const browser = await chromium.connectOverCDP(process.env.CHESSPUSH_TEST_CDP);
 const page = browser.contexts()[0].pages()[0];
@@ -294,7 +294,9 @@ try {
   await expect(editor.locator(".tagbox")).toContainText("Инициатива");
   results.newFormWithFen = true;
   await click("Создать");
-  await expect(editor.locator(".prose h1")).toHaveText("Инициатива после e4");
+  await expect(editor.locator(".book-heading h1")).toHaveText(
+    "Инициатива после e4",
+  );
   const createdSummary = (await native("knowledge_list")).find(
     (item) => item.title === "Инициатива после e4",
   );
@@ -338,9 +340,8 @@ try {
   expect(standalone.selected.knowledge[0].classification).toBe("position");
   // Catalogue refreshes through its real active-page lifecycle.
   await page.getByRole("button", { name: "Знания", exact: true }).click();
-  await click("Библиотека");
   const row = page
-    .locator(".knowledge-studio .results button")
+    .locator(".knowledge-studio .open-book")
     .filter({ hasText: "Королевская оппозиция" });
   await expect(row).toBeVisible();
   await row.click();

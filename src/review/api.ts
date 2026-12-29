@@ -7,12 +7,6 @@ export interface ReviewTarget {
   accountId?: string;
   revision?: number;
   ply?: number;
-  variation?: {
-    document_id: string;
-    revision: number;
-    chapter_id: string;
-    node_id: string;
-  };
   requestId?: number;
 }
 export interface ReviewFilter {

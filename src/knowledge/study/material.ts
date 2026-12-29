@@ -26,6 +26,11 @@ export type Entry = {
   related: string[];
   metadata: { type: string; tags: string[] };
 };
+export interface LibraryEntry extends Entry {
+  chapter_count: number;
+  preview_chapters: Pick<KnowledgeChapter, "id" | "title">[];
+  excerpt: string;
+}
 export interface Example extends KnowledgeChapter {
   focus: string;
 }
@@ -54,8 +59,8 @@ export const norm = (value: string) =>
 export type Tags = { tags: string[]; all: boolean; noTags: boolean };
 export const anyTags: Tags = { tags: [], all: true, noTags: false };
 
-export function selectedNotes(
-  notes: Entry[],
+export function selectedNotes<T extends Entry>(
+  notes: T[],
   selection: Tags,
   hits?: Set<string>,
   kind = "",
@@ -118,13 +123,43 @@ export function toggleNag(node: VariationNode, num: number) {
     : [...node.nags.filter((n) => n < 10 !== num < 10), num];
 }
 
-export function shapeLabel(n: VariationNode) {
-  const arrows = n.shapes.filter((s) => s.dest).length;
-  const circles = n.shapes.length - arrows;
-  return [arrows && `Стрелки: ${arrows}`, circles && `Кружки: ${circles}`]
-    .filter(Boolean)
-    .join(" · ");
+const shapeNames = {
+  green: ["Зелёная стрелка", "Зелёный кружок"],
+  red: ["Красная стрелка", "Красный кружок"],
+  blue: ["Синяя стрелка", "Синий кружок"],
+  yellow: ["Жёлтая стрелка", "Жёлтый кружок"],
+};
+
+export function shapeMarks(shapes: KnowledgeShape[]) {
+  if (!shapes.length) return null;
+  const groups = new Map<
+    KnowledgeShape["brush"],
+    { arrow: boolean; circle: boolean }
+  >();
+  const details: string[] = [];
+  let arrows = 0;
+  for (const { brush, orig, dest } of shapes) {
+    const group = groups.get(brush) ?? { arrow: false, circle: false };
+    if (dest) {
+      group.arrow = true;
+      arrows++;
+      details.push(`${shapeNames[brush][0]} ${orig} → ${dest}`);
+    } else {
+      group.circle = true;
+      details.push(`${shapeNames[brush][1]} ${orig}`);
+    }
+    groups.set(brush, group);
+  }
+  const circles = shapes.length - arrows;
+  return {
+    groups,
+    details: details.join("\n"),
+    label: [arrows && `Стрелки: ${arrows}`, circles && `Кружки: ${circles}`]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }
+
 export function toggleShape(node: VariationNode, shape: KnowledgeShape) {
   const other = node.shapes.find(
     (a) => a.orig === shape.orig && a.dest === shape.dest,

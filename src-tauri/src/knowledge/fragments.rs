@@ -269,13 +269,6 @@ fn source_link(document: &KnowledgeDocument, chapter: &Chapter, node: &Variation
 /// Transposed paths remain separate in the PGN tree and share PositionKeys for
 /// the graph's positional projection. Sources retain every original node ID.
 pub fn combined(conn: &Connection, side: &str) -> Result<KnowledgeDocument, AppError> {
-    combine(conn, side, false)
-}
-pub(super) fn combine(
-    conn: &Connection,
-    side: &str,
-    for_training: bool,
-) -> Result<KnowledgeDocument, AppError> {
     if !["white", "black"].contains(&side) {
         return Err(error("Выберите сторону репертуара"));
     }
@@ -415,11 +408,7 @@ pub(super) fn combine(
             && item.attachment_active
             && (item.side == side || item.side == "both")
     }) {
-        let mut document = load(conn, &item.id, None)?;
-        if for_training {
-            prune_preparation(&mut document, side);
-        }
-        documents.push(document);
+        documents.push(load(conn, &item.id, None)?);
     }
     let attached_ids: Vec<_> = documents
         .iter()

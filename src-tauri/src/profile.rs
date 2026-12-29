@@ -1035,7 +1035,7 @@ pub fn status(directory: &Path) -> Result<ProfileStatus, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::knowledge::{self, EditOperation, ImportRequest, fragments, training};
+    use crate::knowledge::{self, EditOperation, ImportRequest, fragments};
     use serde_json::json;
 
     fn ui(value: &str) -> UiState {
@@ -1083,38 +1083,6 @@ mod tests {
         )
         .unwrap();
         fragments::attach_file(&conn, &managed, "white").unwrap();
-        let mut session = training::start(
-            &conn,
-            serde_json::from_value(
-                json!({"scope":{"side":"white"},"mode":"srs","new_limit":5,"restart":true}),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        for _ in 0..30 {
-            if session.finished {
-                break;
-            }
-            // Independent recall intentionally hides accepted answers in the
-            // public prompt. Read the fixture's prepared shared tree instead.
-            fn fixture_answer(node: &knowledge::VariationNode, key: &str) -> Option<String> {
-                if node.position_key == key {
-                    return node.children.first().and_then(|child| child.uci.clone());
-                }
-                node.children
-                    .iter()
-                    .find_map(|child| fixture_answer(child, key))
-            }
-            let answer = fixture_answer(
-                &note.chapters[0].root,
-                &session.prompt.as_ref().unwrap().position_key,
-            )
-            .unwrap();
-            training::answer(&conn, &session.id, &answer).unwrap();
-            session = training::next(&conn, &session.id).unwrap();
-        }
-        assert!(session.finished);
-        assert!(count(&conn, "repertoire_training_srs", "").unwrap() > 0);
         (conn, note)
     }
     fn rows(conn: &Connection, table: &str) -> Vec<Vec<String>> {
@@ -1140,9 +1108,18 @@ mod tests {
         let (source_conn, note) = seed(&source, "Source");
         // The writer stays open in WAL mode while SQLite Backup snapshots it.
         let canonical = serde_json::to_value(&note.chapters).unwrap();
-        let expected_srs = rows(&source_conn, "repertoire_training_srs");
-        let expected_reviews = rows(&source_conn, "repertoire_training_reviews");
-        let expected_sessions = rows(&source_conn, "repertoire_training_sessions");
+        source_conn
+            .execute_batch(include_str!("../tests/fixtures/legacy_training.sql"))
+            .unwrap();
+        let history = [
+            "repertoire_training_srs",
+            "repertoire_training_reviews",
+            "repertoire_training_sessions",
+            "practice_items",
+            "practice_attempts",
+            "practice_causes",
+        ]
+        .map(|table| (table, rows(&source_conn, table)));
         source_conn
             .execute(
                 "INSERT INTO settings(key,value) VALUES('lichess_api_token','synthetic_secret')",
@@ -1195,15 +1172,10 @@ mod tests {
                 .unwrap(),
             canonical
         );
-        assert_eq!(rows(&restored, "repertoire_training_srs"), expected_srs);
-        assert_eq!(
-            rows(&restored, "repertoire_training_reviews"),
-            expected_reviews
-        );
-        assert_eq!(
-            rows(&restored, "repertoire_training_sessions"),
-            expected_sessions
-        );
+        for (table, expected) in history {
+            assert!(!expected.is_empty(), "{table}");
+            assert_eq!(rows(&restored, table), expected, "{table}");
+        }
         let managed: String = restored
             .query_row("SELECT path FROM files WHERE kind='export'", [], |row| {
                 row.get(0)

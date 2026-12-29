@@ -77,17 +77,6 @@ export function Tag({
   );
 }
 
-export function TagStrip({ tags }: { tags: string[] }) {
-  return (
-    <span className="tag-strip" title={tags.join(", ")}>
-      {tags.slice(0, 3).map((name) => (
-        <Tag key={name} name={name} />
-      ))}
-      {tags.length > 3 && <span className="muted">+{tags.length - 3}</span>}
-    </span>
-  );
-}
-
 function parseHex(input: string) {
   const hex = input.trim().replace(/^#/, "").toLowerCase();
   if (/^[a-f\d]{6}$/.test(hex)) return `#${hex}`;

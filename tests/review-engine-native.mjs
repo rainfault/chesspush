@@ -1,5 +1,5 @@
 // Real app UI + Rust + official Stockfish. Run through the existing isolated
-// profile lifecycle with CHESSPUSH_TRAINING_TEST_SCRIPT set to this file.
+// profile lifecycle with CHESSPUSH_TEST_SCRIPT set to this file.
 import { chromium, expect as baseExpect } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -20,7 +20,7 @@ const stockfish = resolve(
 );
 if (!stockfish.startsWith(resolve(".qa") + sep))
   throw new Error("The real-engine fixture must be inside ignored .qa");
-const artifacts = resolve(process.env.CHESSPUSH_TRAINING_ARTIFACTS);
+const artifacts = resolve(process.env.CHESSPUSH_TEST_ARTIFACTS);
 await mkdir(artifacts, { recursive: true });
 const fixtureExecutable = process.env.CHESSPUSH_REVIEW_FIXTURE_EXECUTABLE;
 if (

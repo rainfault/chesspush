@@ -19,12 +19,6 @@ import {
   type StatisticsState,
 } from "../statistics/api";
 import { ReviewEngine } from "./ReviewEngine";
-import {
-  overview,
-  sourceFor,
-  type Target,
-  type Example,
-} from "../practice/api";
 import { analysisLabel, saveReviewKnowledge, type OpenReview } from "./api";
 const date = (value: number | null) =>
   value == null
@@ -62,7 +56,6 @@ export function ReviewTree({
   onOpenGraph,
   onOpenKnowledge,
   onSettings,
-  onPractice,
   unlocked,
 }: {
   active: boolean;
@@ -72,7 +65,6 @@ export function ReviewTree({
   onOpenGraph: (position: DocumentPosition) => void;
   onOpenKnowledge: (target: KnowledgeTarget) => void;
   onSettings: () => void;
-  onPractice?: (target: Target) => void;
   unlocked: boolean;
 }) {
   const [opened, setOpened] = useState(review);
@@ -80,7 +72,6 @@ export function ReviewTree({
   const [generation, refresh] = useReducer((n) => n + 1, 0);
   const [error, setError] = useState("");
   const [engineState, setEngineState] = useState<StatisticsState | null>(null);
-  const [moments, setMoments] = useState<Example[]>([]);
   const [extraction, setExtraction] = useState<{
     document: KnowledgeDocument;
     position: DocumentNavigation;
@@ -151,32 +142,6 @@ export function ReviewTree({
       ? "not_configured"
       : (currentJob?.state ?? opened?.analysis_status ?? "not_queued")
     : (opened?.analysis_status ?? "not_queued");
-  useEffect(() => {
-    let disposed = false;
-    setMoments([]);
-    if (unlocked && active && opened && currentAnalysisStatus === "succeeded") {
-      void overview({
-        account_id: opened.game.account_id,
-        game_id: opened.game.id,
-      })
-        .then((data) => {
-          if (!disposed) setMoments(data.suggestions);
-        })
-        .catch((reason) => {
-          if (!disposed) setError(errorMessage(reason));
-        });
-    }
-    return () => {
-      disposed = true;
-    };
-  }, [
-    active,
-    opened?.game.id,
-    opened?.game.account_id,
-    opened?.game.movetext_revision,
-    currentAnalysisStatus,
-    engineState?.engine.identity?.profile_id,
-  ]);
   const toolbar = (actions: KnowledgeEditorActions) => (
     <>
       <button
@@ -228,44 +193,6 @@ export function ReviewTree({
                 {date(opened.game.started_at_ms)}
               </span>
             </div>
-            {onPractice && (
-              <div className="practice-links">
-                <button
-                  disabled={actions.busy || !actions.navigation}
-                  onClick={() =>
-                    actions.commit((_, position) =>
-                      onPractice({
-                        exercises: [
-                          {
-                            source: sourceFor(position, opened),
-                            mode: "move",
-                          },
-                        ],
-                      }),
-                    )
-                  }
-                >
-                  Решить заново
-                </button>
-                {moments.length > 0 && (
-                  <button
-                    disabled={actions.busy}
-                    onClick={() =>
-                      actions.commit(() =>
-                        onPractice({
-                          exercises: moments.map(({ source }) => ({
-                            source,
-                            mode: "move",
-                          })),
-                        }),
-                      )
-                    }
-                  >
-                    Моменты · {moments.length}
-                  </button>
-                )}
-              </div>
-            )}
             {unlocked && (
               <>
                 <ReviewEngine
@@ -275,7 +202,6 @@ export function ReviewTree({
                   onSettings={onSettings}
                   onPlay={actions.playMove}
                   busy={actions.busy}
-                  profileKey={engineState?.engine.identity?.profile_id}
                 />
                 <div
                   className="review-game-analysis"

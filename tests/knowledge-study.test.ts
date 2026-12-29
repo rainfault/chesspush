@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BoardSession } from "../src/chess/BoardSession";
 import type { VariationNode } from "../src/knowledge/types";
-import { moveLabel } from "../src/knowledge/navigation";
+import { moveInfo, moveLabel } from "../src/knowledge/navigation";
 import { draftOf } from "../src/knowledge/study/api";
 import {
   addTags,
@@ -14,10 +14,12 @@ import {
   note,
   play,
   selectedNotes,
+  shapeMarks,
   toggleShape,
 } from "../src/knowledge/study/material";
 import {
   engineShapes,
+  studyEvaluation,
   writeEvaluation,
 } from "../src/knowledge/study/stockfish";
 import { analysisLine } from "../src/knowledge/study/analysisLine";
@@ -51,10 +53,47 @@ function setup(fen?: string) {
 }
 
 describe("Knowledge studies", () => {
+  it("uses White's scores from the native engine, including Black to move and terminal positions", () => {
+    const { session, root } = setup();
+    const node = play(session, root, true, "e2", "e4")!;
+    const value = {
+      depth: 10,
+      cp: -35,
+      mate: null,
+      terminal_outcome: null,
+      pv: ["e7e5"],
+    };
+    expect(studyEvaluation(node, value)).toEqual({
+      score: "-0.35",
+      depth: 10,
+      move: { from: 52, to: 36 },
+    });
+    expect(studyEvaluation(node, { ...value, cp: null, mate: -2 }).score).toBe(
+      "#-2",
+    );
+    for (const [outcome, score] of [
+      ["white", "#0"],
+      ["black", "#-0"],
+      ["draw", "0.00"],
+    ]) {
+      expect(
+        studyEvaluation(node, {
+          ...value,
+          cp: null,
+          terminal_outcome: outcome,
+        }),
+      ).toEqual({ score, depth: 10 });
+    }
+  });
   it("uses the root FEN for black move numbers and keeps castling in conventional UCI", () => {
     const { session, n, root } = setup("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 42");
     const move = play(session, root, true, "e8", "h8")!;
     expect(move.uci).toBe("e8g8");
+    expect(moveInfo(move)).toEqual({
+      side: "black",
+      number: 42,
+      prefix: "42…",
+    });
     expect(moveLabel(move)).toBe("42… O-O");
     session.seek(0);
     expect(play(session, root, true, "e8", "g8")).toBe(move);
@@ -65,6 +104,33 @@ describe("Knowledge studies", () => {
       [move.id, "start"],
       [alternative.id, "start"],
     ]);
+  });
+  it("groups drawing markers by brush and preserves every square in the tooltip", () => {
+    const { root } = setup();
+    expect(shapeMarks(root.shapes)).toBeNull();
+    toggleShape(root, { orig: "e2", dest: "e4", brush: "green" });
+    toggleShape(root, { orig: "c6", brush: "red" });
+    toggleShape(root, { orig: "d2", dest: "d4", brush: "green" });
+    toggleShape(root, { orig: "e4", brush: "green" });
+    const marks = shapeMarks(root.shapes)!;
+    expect([...marks.groups]).toEqual([
+      ["green", { arrow: true, circle: true }],
+      ["red", { arrow: false, circle: true }],
+    ]);
+    expect(marks.label).toBe("Стрелки: 2 · Кружки: 2");
+    expect(marks.details.split("\n")).toEqual([
+      "Зелёная стрелка e2 → e4",
+      "Красный кружок c6",
+      "Зелёная стрелка d2 → d4",
+      "Зелёный кружок e4",
+    ]);
+    toggleShape(root, { orig: "c6", brush: "blue" });
+    expect([...shapeMarks(root.shapes)!.groups.keys()]).toEqual([
+      "green",
+      "blue",
+    ]);
+    toggleShape(root, { orig: "c6", brush: "blue" });
+    expect(shapeMarks(root.shapes)!.groups.size).toBe(1);
   });
   it("keeps the author’s drawings and engine score independent, including a zero score", () => {
     const { n, session, root } = setup();

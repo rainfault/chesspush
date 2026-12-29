@@ -90,10 +90,9 @@ including missing-data and analysis-profile handling, was made on 2026-10-15.
 The metric method records these revisions; local Stockfish evidence does not
 promise identical values to a different Lichess cloud analysis.
 
-Knowledge studies include the unmodified `stockfish-18-asm.js` worker from
-`stockfish@18.0.0` (Stockfish.js 18 Lite ASM.JS, © 2026 Chess.com LLC,
-network by Linmiao Xu). [Contributors](licenses/STOCKFISH-AUTHORS.txt),
-[GNU GPL v3](licenses/GPL-3.0.txt), [corresponding source and build instructions](https://github.com/nmrugg/stockfish.js/tree/v18.0.0).
+Game review and knowledge studies communicate with a separately installed
+[Stockfish](https://stockfishchess.org/download/) executable over UCI
+([GNU GPL v3](licenses/GPL-3.0.txt), [source](https://github.com/official-stockfish/Stockfish)).
 The chart in `src/knowledge/study/analysisLine.ts` adapts the above Divider
 and Lichess accuracy equations. The engine arrows in `stockfish.ts` adapt
 [autoShape](https://github.com/lichess-org/lila/blob/master/ui/analyse/src/autoShape.ts)
@@ -106,10 +105,5 @@ The renderer comparison under `tools/graph-renderer-prototype.tsx` uses developm
 React Flow 12.12.0 (MIT), Sigma 4.0.3 (MIT), Graphology 0.26.0 (MIT), and ELK.js 0.12.0
 (EPL-2.0 OR GPL-3.0-or-later). These comparison packages are not imported by the product bundle.
 
-Repertoire scheduling uses the official FSRS 6.6.2 Rust implementation,
-Copyright (c) 2023 Open Spaced Repetition. Its complete notice is retained in
-[licenses/FSRS-BSD-3-Clause.txt](licenses/FSRS-BSD-3-Clause.txt).
-Existing Piotr Woźniak SM-2 schedules retain their due dates and are converted
-using FSRS's migration API when next reviewed. Historical quality 4/1 maps to
-FSRS Good/Again. Guided correction and same-session error retests do not award
-another scheduled review. Full Drill does not change the review schedule.
+Earlier versions used FSRS 6.6.2 for review scheduling. The historical notice
+is retained in [licenses/FSRS-BSD-3-Clause.txt](licenses/FSRS-BSD-3-Clause.txt).

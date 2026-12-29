@@ -5,6 +5,7 @@ import { parseUci } from "chessops/util";
 import { makeSan } from "chessops/san";
 import type { DocumentNavigation, KnowledgeDocument } from "../knowledge/types";
 import { errorMessage } from "../api";
+import { useEngineProfile } from "../statistics/EngineProfile";
 import {
   cancelReviewEvaluation,
   evaluateReview,
@@ -34,7 +35,6 @@ export function ReviewEngine({
   onSettings,
   onPlay,
   busy,
-  profileKey,
 }: {
   document: KnowledgeDocument;
   navigation: DocumentNavigation | null;
@@ -42,8 +42,9 @@ export function ReviewEngine({
   onSettings: () => void;
   onPlay?: (uci: string) => void;
   busy: boolean;
-  profileKey?: string;
 }) {
+  const { identity } = useEngineProfile();
+  const profileKey = identity?.profile_id;
   const [enabled, setEnabled] = useState(false);
   const [generation, retry] = useReducer((n) => n + 1, 0);
   const contextKey = JSON.stringify([
@@ -129,10 +130,11 @@ export function ReviewEngine({
         <label>
           <input
             type="checkbox"
+            aria-label="Stockfish"
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
           />{" "}
-          Stockfish
+          {identity?.name ?? "Stockfish"}
         </label>
         {evaluation && (
           <strong className="review-evaluation">

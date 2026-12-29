@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorMessage } from "../api";
+import { useEngineProfile } from "./EngineProfile";
 import type { EngineConfig } from "./api";
 export function EngineSettings() {
+  const { identity: saved } = useEngineProfile();
   const [config, setConfig] = useState<EngineConfig>({
     path: "",
     threads: 1,
@@ -16,7 +18,12 @@ export function EngineSettings() {
   const [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(isTauri),
     [error, setError] = useState(""),
-    [identity, setIdentity] = useState("");
+    [identity, setIdentity] = useState(""),
+    [validatedOnly, setValidatedOnly] = useState(false);
+  useEffect(() => {
+    setIdentity("");
+    setError("");
+  }, [config]);
   useEffect(() => {
     if (isTauri())
       void invoke<EngineConfig>("statistics_engine_config")
@@ -54,6 +61,7 @@ export function EngineSettings() {
         validate ? "statistics_engine_validate" : "statistics_engine_save",
         { config },
       );
+      setValidatedOnly(validate);
       setIdentity(result);
     } catch (e) {
       setError(errorMessage(e));
@@ -64,7 +72,7 @@ export function EngineSettings() {
   if (loading) return <div role="status">Загрузка настроек Stockfish…</div>;
   return (
     <section className="engine-settings" aria-label="Stockfish">
-      <h3>Stockfish</h3>
+      <h3>{saved?.name ?? "Stockfish"}</h3>
       <label>
         Исполняемый файл
         <div className="engine-path">
@@ -193,7 +201,11 @@ export function EngineSettings() {
       </div>
       {identity && (
         <>
-          <p role="status">Движок готов. Настройки сохранены.</p>
+          <p role="status">
+            {validatedOnly
+              ? `${identity} · Движок готов.`
+              : "Движок готов. Настройки сохранены."}
+          </p>
           <details>
             <summary>Технические подробности движка</summary>
             <output>{identity}</output>

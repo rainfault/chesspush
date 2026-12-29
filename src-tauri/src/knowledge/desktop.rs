@@ -1,11 +1,36 @@
 //! Thin asynchronous native boundary over the shared headless document API.
 use super::*;
 use crate::{
-    statistics::desktop::{StatisticsRuntime, command_activity},
+    statistics::{
+        desktop::{LiveSearch, StatisticsRuntime, command_activity},
+        engine::{StudyAnalysis, StudyProgress},
+    },
     storage,
 };
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
+
+static STUDY_SEARCH: LiveSearch = LiveSearch::new();
+
+#[tauri::command]
+pub async fn study_analyze(
+    app: tauri::AppHandle,
+    request_id: String,
+    request: StudyAnalysis,
+    progress: tauri::ipc::Channel<StudyProgress>,
+) -> Result<(), AppError> {
+    STUDY_SEARCH
+        .run(app, request_id, move |conn, cancel| {
+            request.run(conn, cancel, |value| progress.send(value).map_err(error))
+        })
+        .await
+}
+
+#[tauri::command]
+pub fn study_cancel_analysis(request_id: String) -> Result<(), AppError> {
+    STUDY_SEARCH.cancel(&request_id)
+}
+
 fn database(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<Arc<StatisticsRuntime>>().database.clone()
 }
@@ -362,80 +387,4 @@ pub async fn knowledge_delete_repertoire(
     })
     .await
     .map_err(|_| error("Не удалось удалить репертуар"))?
-}
-
-#[tauri::command]
-pub async fn training_overview(
-    app: tauri::AppHandle,
-    scope: training::Scope,
-) -> Result<training::Overview, AppError> {
-    let activity = command_activity(&app)?;
-    let database = database(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _activity = activity;
-        training::overview(&storage::open(&database)?, scope)
-    })
-    .await
-    .map_err(|_| error("Тренировка недоступна"))?
-}
-
-#[tauri::command]
-pub async fn training_start(
-    app: tauri::AppHandle,
-    request: training::StartRequest,
-) -> Result<training::SessionView, AppError> {
-    let activity = command_activity(&app)?;
-    let database = database(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _activity = activity;
-        training::start(&storage::open(&database)?, request)
-    })
-    .await
-    .map_err(|_| error("Не удалось начать тренировку"))?
-}
-
-#[tauri::command]
-pub async fn training_answer(
-    app: tauri::AppHandle,
-    session_id: String,
-    uci: String,
-) -> Result<training::SessionView, AppError> {
-    let activity = command_activity(&app)?;
-    let database = database(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _activity = activity;
-        training::answer(&storage::open(&database)?, &session_id, &uci)
-    })
-    .await
-    .map_err(|_| error("Не удалось сохранить ответ"))?
-}
-
-#[tauri::command]
-pub async fn training_hint(
-    app: tauri::AppHandle,
-    session_id: String,
-) -> Result<training::SessionView, AppError> {
-    let activity = command_activity(&app)?;
-    let database = database(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _activity = activity;
-        training::hint(&storage::open(&database)?, &session_id)
-    })
-    .await
-    .map_err(|_| error("Подсказка недоступна"))?
-}
-
-#[tauri::command]
-pub async fn training_next(
-    app: tauri::AppHandle,
-    session_id: String,
-) -> Result<training::SessionView, AppError> {
-    let activity = command_activity(&app)?;
-    let database = database(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _activity = activity;
-        training::next(&storage::open(&database)?, &session_id)
-    })
-    .await
-    .map_err(|_| error("Не удалось продолжить тренировку"))?
 }

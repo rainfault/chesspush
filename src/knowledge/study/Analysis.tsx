@@ -3,7 +3,9 @@ import type { IndexedVariation } from "../navigation";
 import type { VariationNode } from "../types";
 import type { Position } from "./Board";
 import { annotation, formatScore } from "./material";
-import { createEngine, writeEvaluation, type Evaluation } from "./stockfish";
+import { analyzeStudy, writeEvaluation, type Evaluation } from "./stockfish";
+import { errorMessage } from "../../api";
+import { useEngineProfile } from "../../statistics/EngineProfile";
 import { Modal, Tool } from "./ui";
 
 // null = switched off; an empty set of moves = waiting for the current search.
@@ -23,12 +25,12 @@ export function Analysis({
   onPreview: (value: Preview | null) => void;
 }) {
   const [options, settings] = useState(false);
-  const [engine] = useState(createEngine);
+  const { identity, configure } = useEngineProfile();
   const [depth, setDepth] = useState(10);
   const [lines, setLines] = useState(2);
   const [queue, start] = useState<IndexedVariation[] | null>(null);
   const [done, progress] = useState(0);
-  const [failure, fail] = useState(false);
+  const [failure, fail] = useState("");
   const save = useRef(onAnnotation);
   save.current = onAnnotation;
   const live = preview !== null;
@@ -41,29 +43,29 @@ export function Analysis({
   const remaining = [...pos.index.values()].filter(
     (v) => !annotation(v.node).score,
   );
-  useEffect(() => () => engine.dispose(), [engine]);
+  useEffect(() => {
+    fail("");
+  }, [identity]);
   useEffect(() => {
     if (!queue || !onMarking) return;
     onMarking(true);
     return () => onMarking(false);
   }, [queue, onMarking]);
   useEffect(() => {
-    if (!queue && !target) {
-      engine.dispose();
-      return;
-    }
-    fail(false);
+    if (!queue && !target) return;
+    fail("");
     const report = (values: Evaluation[]) =>
       onPreview({ node: pos.node, values });
     if (target) report([]);
     let stop: (() => void) | undefined;
     const timer = setTimeout(
       () => {
-        stop = engine.analyze(
+        stop = analyzeStudy(
           pos.c.initial_fen,
           queue ?? [pos.at],
           depth,
           lines,
+          !queue,
           (node, values, n) => {
             if (!queue) {
               report(values);
@@ -74,12 +76,11 @@ export function Analysis({
             progress(n);
             if (n === queue.length) start(null);
           },
-          () => {
+          (reason) => {
             start(null);
             onPreview(null);
-            fail(true);
+            fail(errorMessage(reason));
           },
-          queue ? undefined : report,
         );
       },
       queue ? 0 : 180,
@@ -88,7 +89,7 @@ export function Analysis({
       clearTimeout(timer);
       stop?.();
     };
-  }, [queue, target, depth, lines, engine, onPreview]);
+  }, [queue, target, depth, lines, identity, onPreview]);
   return (
     <section className="engine panel" aria-label="Анализ позиции">
       <header className="line">
@@ -108,7 +109,9 @@ export function Analysis({
           {score || "—"}
         </strong>
         <div className="ceval-name">
-          <span>Stockfish 18</span>
+          <span className="truncate" title={identity?.name}>
+            {identity?.name ?? "Движок"}
+          </span>
           {scoreDepth > 0 && <span>Глубина {scoreDepth}</span>}
         </div>
         <Tool
@@ -148,9 +151,13 @@ export function Analysis({
       {queue && (
         <progress aria-label="Разметка главы" max={queue.length} value={done} />
       )}
-      {failure && <div role="alert">Ошибка Stockfish. Повторите анализ.</div>}
+      {failure && (
+        <div role="alert">
+          {failure} <button onClick={configure}>Настроить движок</button>
+        </div>
+      )}
       {options && (
-        <Modal title="Stockfish 18 Lite" close={() => settings(false)}>
+        <Modal title={identity?.name ?? "Движок"} close={() => settings(false)}>
           <label className="field">
             Глубина
             <select
@@ -176,6 +183,15 @@ export function Analysis({
             </select>
           </label>
           <div className="line end">
+            <button
+              className="soft"
+              onClick={() => {
+                settings(false);
+                configure();
+              }}
+            >
+              Выбрать движок
+            </button>
             <button className="primary" onClick={() => settings(false)}>
               Готово
             </button>

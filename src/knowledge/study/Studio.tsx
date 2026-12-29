@@ -2,8 +2,7 @@ import { useEffect, useRef, useState, useReducer, type ReactNode } from "react";
 import { moveLabel } from "../navigation";
 import type { KnowledgeTarget } from "../Knowledge";
 import { clearRecovery } from "./recovery";
-import { errorMessage } from "../../api";
-import { searchStudies, saveStudy, prepareChapters } from "./api";
+import { saveStudy, prepareChapters } from "./api";
 import {
   step,
   to,
@@ -13,99 +12,24 @@ import {
   type Position,
 } from "./Board";
 import { Editor, Import, Relations } from "./Editor";
-import { Tag, TagStrip, TagColors, type Colors } from "./Tags";
+import { Tag, TagColors, type Colors } from "./Tags";
 import {
-  anyTags,
   appendChapters,
-  kinds,
-  selectedNotes,
   type Entry,
+  type LibraryEntry,
   type Example,
   norm,
   note,
   type Note,
 } from "./material";
-import { Icon, kindIcon, Modal, TagPicker, tagName, Action, Glyph } from "./ui";
+import { Icon, Action, Glyph } from "./ui";
 import "./study.css";
 import "./analysis.css";
 import { ChapterSettings } from "./Details";
 import { Study } from "./Study";
 import type { Preview } from "./Analysis";
 import "./layout.css";
-function Results({
-  items,
-  selected,
-  visible,
-  choose,
-}: {
-  items: Entry[];
-  selected: string;
-  visible: boolean;
-  choose: (n: Entry) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [count, extend] = useState(100);
-  const shown = Math.max(count, items.findIndex((n) => n.id === selected) + 1);
-  useEffect(() => {
-    if (visible)
-      ref.current
-        ?.querySelector("[aria-current]")
-        ?.scrollIntoView({ block: "nearest" });
-  }, [selected, visible]);
-  return (
-    <div
-      ref={ref}
-      className="results scroll"
-      aria-label="Список знаний"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        if (
-          el.scrollTop + el.clientHeight > el.scrollHeight - 120 &&
-          shown < items.length
-        )
-          extend(shown + 100);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-        const current = e.target as HTMLButtonElement;
-        if (current.tagName !== "BUTTON") return;
-        e.preventDefault();
-        const next =
-          e.key === "ArrowDown"
-            ? current.nextElementSibling
-            : current.previousElementSibling;
-        if (next instanceof HTMLButtonElement) next.focus();
-        else if (e.key === "ArrowUp")
-          document
-            .querySelector<HTMLInputElement>(
-              ".knowledge-studio .searchbox input",
-            )
-            ?.focus();
-        else if (shown < items.length) extend(shown + 100);
-      }}
-    >
-      {!items.length && <div className="empty">Ничего не найдено</div>}
-      {items.slice(0, shown).map((n) => (
-        <button
-          key={n.id}
-          aria-current={n.id === selected ? "true" : undefined}
-          onClick={() => choose(n)}
-          title={n.title}
-        >
-          <Icon name={kindIcon[n.metadata.type]} />
-          <span>
-            <strong>{n.title}</strong>
-            {n.metadata.tags.length ? (
-              <TagStrip tags={n.metadata.tags} />
-            ) : (
-              <span className="truncate">{n.metadata.type}</span>
-            )}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
+import { Heading, initialFilters, Library, type LibraryPlace } from "./Library";
 
 type Jump = { pos: Position | null; set: (c: Cursor) => void };
 function Text({ value, jump }: { value: string; jump: Jump }) {
@@ -151,11 +75,6 @@ function Text({ value, jump }: { value: string; jump: Jump }) {
   );
 }
 
-function countChapters(n: number) {
-  const form = new Intl.PluralRules("ru").select(n);
-  return `${n} ${form === "one" ? "глава" : form === "few" ? "главы" : "глав"}`;
-}
-
 export function Studio({
   active,
   notes,
@@ -174,12 +93,12 @@ export function Studio({
   actions,
 }: {
   active: boolean;
-  notes: Entry[];
+  notes: LibraryEntry[];
   colors: Colors;
   item: Note | null;
   target?: KnowledgeTarget;
   choose: (entry: Entry) => Promise<void>;
-  refresh: (id?: string) => Promise<void>;
+  refresh: (id?: string | null) => Promise<void>;
   run: (task: () => Promise<void>) => void;
   busy: boolean;
   writing: boolean;
@@ -193,11 +112,9 @@ export function Studio({
     controls: ReactNode,
   ) => ReactNode;
 }) {
-  const [library, browse] = useState(false);
+  const [filters, setFilters] = useState(initialFilters);
+  const restore = useRef<LibraryPlace>({ top: 0 });
   const [drawer, reveal] = useState(false);
-  const [query, search] = useState("");
-  const [kind, limit] = useState("");
-  const [tags, filter] = useState(anyTags);
   const [history, record] = useState<string[]>([]);
   const [dialog, open] = useState("");
   const [editing, edit] = useState<Note>();
@@ -208,7 +125,6 @@ export function Studio({
   const [immersive, expand] = useState(false);
   const [analysis, showAnalysis] = useState(true);
   const [, update] = useReducer((n) => n + 1, 0);
-  const input = useRef<HTMLInputElement>(null);
   const cursors = useRef(new Map<string, Cursor>());
   const lastChapter = useRef(new Map<string, string>());
   const orientation = useRef(new Map<string, boolean>());
@@ -222,36 +138,6 @@ export function Studio({
   const flipped = orientation.current.get(id) ?? item?.side === "black";
   const index = pos ? pos.note.chapters.indexOf(pos.c) : -1;
 
-  const known = Array.from(
-    new Map(
-      notes.flatMap((n) => n.metadata.tags).map((t) => [norm(t), t]),
-    ).values(),
-  ).sort((a, b) => a.localeCompare(b, "ru"));
-  const [found, matches] = useState<{ query: string; ids: Set<string> }>();
-  const term = query.trim();
-  useEffect(() => {
-    if (!term) return;
-    let stale = false;
-    const timer = setTimeout(
-      () =>
-        void searchStudies(term)
-          .then((ids) => {
-            if (!stale) matches({ query: term, ids: new Set(ids) });
-          })
-          .catch((e) => {
-            if (!stale) warn(errorMessage(e));
-          }),
-      100,
-    );
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  }, [term, notes]);
-  const searching = !!term && found?.query !== term;
-  const hits = term ? found?.ids : undefined;
-  const results = selectedNotes(notes, tags, hits, kind);
-  const filtered = !!(query || kind || tags.tags.length || tags.noTags);
   const close = () => open("");
   function remember(id: string, cursor: Cursor) {
     if (cursor.chapter) {
@@ -271,29 +157,38 @@ export function Studio({
     play(false);
     set(cursors.current.get(ch.id) ?? to(ch));
     reveal(false);
-    browse(false);
   }
-  function choose(n: Entry, trail: string[] = []) {
+  function choose(n: Entry, trail: string[], chapterId?: string) {
     run(async () => {
-      if (n.id !== id) await load(n);
+      await load(n);
+      if (chapterId) lastChapter.current.set(n.id, chapterId);
       record(trail);
-      play(false);
-      reveal(false);
-      browse(false);
     });
   }
-  function reset() {
-    search("");
-    limit("");
-    filter(anyTags);
+  function apply(next: typeof initialFilters) {
+    restore.current = { top: 0 };
+    setFilters(next);
   }
-  function find() {
-    browse(true);
-    reveal(matchMedia("(width < 776px)").matches);
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.select();
+  function library(tag?: string, search = false) {
+    run(async () => {
+      await refresh(null);
+      if (tag)
+        apply({
+          ...initialFilters,
+          tags: { ...initialFilters.tags, tags: [tag] },
+        });
+      if (search) requestAnimationFrame(focusSearch);
     });
+  }
+  function focusSearch() {
+    document
+      .querySelector<HTMLInputElement>(".knowledge-studio .book-filters input")
+      ?.select();
+  }
+  const previous = notes.find((n) => n.id === history.at(-1));
+  function back() {
+    if (previous) choose(previous, history.slice(0, -1));
+    else library();
   }
   function newNote() {
     run(async () => edit(note()));
@@ -301,6 +196,7 @@ export function Studio({
   }
   function editNote() {
     close();
+    play(false);
     if (item) run(async () => edit(item));
   }
   function add() {
@@ -313,10 +209,18 @@ export function Studio({
   }
   useArrows(pos, set, !busy && !editing && !chapter && !dialog);
   useEffect(() => {
+    play(false);
+    reveal(false);
+    expand(false);
+    setPreview(null);
+    configure(undefined);
+    if (!id) record([]);
+  }, [id]);
+  useEffect(() => {
     document
       .querySelector(".knowledge-studio .chapter-row[data-current=true]")
       ?.scrollIntoView({ block: "nearest" });
-  }, [pos?.c.id, library, drawer, index]);
+  }, [pos?.c.id, drawer, index]);
   useEffect(() => {
     if (!active || !playing || !pos || editing || chapter || dialog) return;
     if (!pos.node.children.length) {
@@ -327,26 +231,27 @@ export function Studio({
     return () => clearTimeout(timer);
   }, [active, playing, pos?.node.id, editing, chapter, dialog]);
   useEffect(() => {
-    if (!active || !item) return;
+    if (!active || busy) return;
     function key(e: KeyboardEvent) {
-      if (document.querySelector("dialog[open],:popover-open")) return;
-      if (e.key === "Escape") {
-        if (library && pos) {
-          e.preventDefault();
-          browse(false);
-        } else if (drawer) {
-          reveal(false);
-          browse(false);
-        } else if (playing) play(false);
-        else expand(false);
+      if (
+        e.defaultPrevented ||
+        document.querySelector("dialog[open],:popover-open")
+      )
+        return;
+      const field = (e.target as HTMLElement).closest("input,textarea,select");
+      if (e.key === "Escape" && item) {
+        if (drawer) reveal(false);
+        else if (playing) play(false);
+        else if (immersive) expand(false);
+        else if (!field) back();
       }
       if (
-        (e.key === "/" &&
-          !(e.target as HTMLElement).closest("input,textarea,select")) ||
+        (e.key === "/" && !field) ||
         ((e.metaKey || e.ctrlKey) && e.code === "KeyK")
       ) {
         e.preventDefault();
-        find();
+        if (item) library(undefined, true);
+        else focusSearch();
       }
     }
     window.addEventListener("keydown", key);
@@ -370,11 +275,10 @@ export function Studio({
       target.mode === "list" ||
       (!target.documentId && !target.initialFen && !target.mode)
     ) {
-      find();
+      if (item) library();
       return;
     }
     run(async () => {
-      browse(false);
       if (target.documentId) {
         const n = notes.find((x) => x.id === target.documentId);
         if (
@@ -423,7 +327,11 @@ export function Studio({
     <Editor
       initial={editing}
       notes={notes}
-      known={known}
+      known={Array.from(
+        new Map(
+          notes.flatMap((n) => n.metadata.tags).map((t) => [norm(t), t]),
+        ).values(),
+      ).sort((a, b) => a.localeCompare(b, "ru"))}
       cursor={editing.id === id ? cursor : {}}
       busy={busy}
       error={error}
@@ -435,11 +343,10 @@ export function Studio({
           clearRecovery(n);
           if (!n.revision) {
             record([]);
-            reset();
+            apply(initialFilters);
           }
           if (item?.side !== n.side) orientation.current.delete(saved.id);
           remember(saved.id, at);
-          browse(false);
           reveal(false);
           cancel();
           await refresh(saved.id);
@@ -450,113 +357,60 @@ export function Studio({
   if (!item)
     return (
       <TagColors.Provider value={colors}>
-        <main className="library-start">
-          <h1>Знаний нет</h1>
-          <button disabled={busy} onClick={importFiles}>
-            <Icon name="folder" />
-            Добавить PGN
-          </button>
-          <button className="primary" disabled={busy} onClick={newNote}>
-            <Icon name="plus" />
-            Создать знание
-          </button>
-        </main>
+        <Library
+          active={active}
+          notes={notes}
+          filters={filters}
+          apply={apply}
+          restore={restore.current}
+          open={(n, chapterId) => choose(n, [], chapterId)}
+          busy={busy}
+          importFiles={importFiles}
+          create={newNote}
+        />
         {editor}
       </TagColors.Provider>
     );
-  const previous = notes.find((n) => n.id === history.at(-1));
-  const article = (
-    <article key={id} className="paper knowledge column" aria-label="Знание">
-      <div className="byline">
-        {previous && (
-          <Action
-            name="Back"
-            label="Вернуться к предыдущему знанию"
-            onClick={() => choose(previous, history.slice(0, -1))}
-          />
-        )}
-        <span className="grow">{item.metadata.type}</span>
-        <Action
-          name="Pencil"
-          label="Изменить знание"
-          disabled={busy || marking}
-          onClick={editNote}
-        />
-      </div>
-      <div className="prose scroll">
-        <h1>{item.title}</h1>
-        {!!item.metadata.tags.length && (
-          <div className="line wrap tags">
-            {item.metadata.tags.map((t) => (
-              <Tag
-                key={t}
-                name={t}
-                onClick={() => {
-                  reset();
-                  filter({ ...anyTags, tags: [t] });
-                  find();
-                }}
-              />
-            ))}
-          </div>
-        )}
-        <Text
-          value={item.metadata.text}
-          jump={{
-            pos,
-            set: (cursor) => {
-              set(cursor);
-              reveal(false);
-            },
-          }}
-        />
-        <div className="connections">
-          <Relations
-            notes={notes.filter((n) => n.id !== id)}
-            selected={item.related}
-            disabled={busy || marking}
-            change={(ids) =>
-              run(async () => {
-                const saved = await saveStudy(item, ids);
-                Object.assign(item, saved, { related: ids });
-                await refresh();
-              })
-            }
-            follow={(n) => choose(n, [...history, id])}
-          />
-        </div>
-        {!pos && (
-          <button className="add-line" onClick={add}>
-            <Glyph name="PlusButton" />
-            Добавить новую главу
-          </button>
-        )}
-      </div>
-    </article>
+  const { metadata, chapters } = item;
+  const backButton = (
+    <button
+      className="back"
+      onClick={back}
+      title={previous?.title ?? "Библиотека знаний"}
+    >
+      <Icon name="back" size={20} />
+      Назад
+    </button>
   );
-
+  const menu = (
+    <Action
+      name="Hamburger"
+      label="Действия"
+      disabled={marking}
+      onClick={() => run(async () => open("actions"))}
+    />
+  );
   return (
     <TagColors.Provider value={colors}>
       <main
         aria-busy={busy || writing}
         inert={busy && dialog !== "actions"}
         className={
-          "study-page" +
+          "study-page reader" +
           (!pos ? " text-page" : "") +
           (immersive ? " immersive" : "")
         }
       >
-        <div className="compact-top">
-          <Action
-            name="Hamburger"
-            label="Главы и знания"
-            onClick={() => reveal(!drawer)}
-          />
-          <button className="truncate" onClick={() => reveal(!drawer)}>
-            {item.title}
-          </button>
-          <Action name="Search" label="Найти знание" onClick={find} />
-        </div>
+        {pos && (
+          <div className="compact-top">
+            {backButton}
+            <button onClick={() => reveal(true)}>
+              <span className="truncate">{item.title}</span>
+              <Icon name="down" size={15} />
+            </button>
+            {menu}
+          </div>
+        )}
         {drawer && (
           <button
             className="scrim"
@@ -565,172 +419,133 @@ export function Studio({
           />
         )}
         <aside className={"rail column" + (drawer ? " open" : "")}>
-          <div className="rail-tabs">
-            {pos && (
-              <button
-                className="chapters-tab"
-                aria-pressed={!library}
-                onClick={() => browse(false)}
-              >
-                {countChapters(item.chapters.length)}
-              </button>
-            )}
-            <button
-              aria-label="Библиотека"
-              aria-pressed={library || !pos}
-              className="books-tab"
-              onClick={find}
-            >
-              Библиотека{filtered && <b>{results.length}</b>}
-            </button>
-            <Action name="Search" label="Поиск" onClick={find} />
-            <Action
-              name="PlusButton"
-              label="Создать знание"
-              onClick={newNote}
-            />
-            <Action
-              name="Hamburger"
-              label="Действия"
-              disabled={marking}
-              onClick={() => run(async () => open("actions"))}
-            />
-          </div>
-          {library || !pos ? (
-            <div className="paper catalogue column">
-              <div className="line searchbox">
-                <Glyph name="Search" />
-                <input
-                  ref={input}
-                  type="search"
-                  aria-label="Поиск знаний"
-                  placeholder="Поиск знаний"
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !searching && results.length)
-                      choose(results[0]);
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      document
-                        .querySelector<HTMLButtonElement>(
-                          ".knowledge-studio .results button",
-                        )
-                        ?.focus();
-                    }
-                  }}
-                />
-                <span className="muted">{results.length}</span>
-              </div>
-              <div className="line list-title">
-                <button
-                  className="filter"
-                  title={tagName(tags)}
-                  aria-pressed={!!tags.tags.length || tags.noTags}
-                  onClick={() => open("tags")}
-                >
-                  <Glyph name="Tag" />
-                  Теги{tags.tags.length ? ` · ${tags.tags.length}` : ""}
+          <article
+            key={id}
+            className="reader-paper paper column"
+            aria-label="Знание"
+          >
+            <div className="reader-tools line">
+              {drawer ? (
+                <button className="back" onClick={() => reveal(false)}>
+                  <Icon name="back" />К доске
                 </button>
-                <select
-                  aria-label="Тип знания"
-                  value={kind}
-                  onChange={(e) => limit(e.target.value)}
-                >
-                  <option value="">Все типы</option>
-                  {kinds.map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
-                {filtered && (
-                  <Action
-                    name="Reload"
-                    label="Сбросить фильтры"
-                    onClick={reset}
-                  />
-                )}
-              </div>
-              <Results items={results} selected={id} visible choose={choose} />
+              ) : (
+                backButton
+              )}
+              <Action
+                name="Pencil"
+                label="Изменить знание"
+                disabled={busy || marking}
+                onClick={editNote}
+              />
+              {menu}
             </div>
-          ) : (
-            <>
-              <div className="chapter-paper paper column">
-                <div className="scroll grow chapters" aria-label="Главы">
-                  {item.chapters.map((ch, i) => (
-                    <div
-                      key={ch.id}
-                      className="chapter-row"
-                      data-current={pos.c.id === ch.id}
-                    >
-                      <button
-                        aria-pressed={pos.c.id === ch.id}
-                        onClick={() => go(ch)}
-                        title={ch.title}
-                      >
-                        <b>{i + 1}</b>
-                        <span className="grow truncate">{ch.title}</span>
-                        {ch.headers.Result && ch.headers.Result !== "*" && (
-                          <span className="result">{ch.headers.Result}</span>
-                        )}
-                      </button>
-                      <Action
-                        name="Gear"
-                        label={`Настройки главы: ${ch.title}`}
-                        onClick={() => configure(ch)}
-                      />
-                    </div>
+            <div className="reader-body scroll">
+              <Heading item={item} count={chapters.length} />
+              {!!metadata.tags.length && (
+                <div className="book-tags">
+                  {metadata.tags.map((t) => (
+                    <Tag key={t} name={t} onClick={() => library(t)} />
                   ))}
                 </div>
-                <button className="add-line" onClick={add}>
-                  <Glyph name="PlusButton" />
-                  Добавить новую главу
-                </button>
-              </div>
-              <div className="chapter-nav">
-                <Action
-                  label="Первая глава"
-                  disabled={!index}
-                  onClick={() => go(item.chapters[0])}
-                >
-                  ↞
-                </Action>
-                <Action
-                  label="Предыдущая глава"
-                  disabled={!index}
-                  onClick={() => go(item.chapters[index - 1])}
-                >
-                  ←
-                </Action>
-                <Action
-                  label={playing ? "Остановить показ" : "Автопоказ ходов"}
-                  name={playing ? "Pause" : "PlayTriangle"}
-                  disabled={!pos.c.root.children.length}
-                  onClick={() => {
-                    if (!playing && !pos.node.children.length)
-                      set(to(pos.c, pos.c.root));
-                    play(!playing);
+              )}
+              {pos && (
+                <section className="book-chapters" aria-label="Главы">
+                  <div className="chapter-title line">
+                    <h2 className="grow">Главы</h2>
+                    <Action
+                      name="JumpPrev"
+                      label="Предыдущая глава"
+                      disabled={!index}
+                      onClick={() => go(chapters[index - 1])}
+                    />
+                    <Action
+                      name={playing ? "Pause" : "PlayTriangle"}
+                      label={playing ? "Остановить показ" : "Автопоказ ходов"}
+                      disabled={!pos.c.root.children.length}
+                      onClick={() => {
+                        if (!playing && !pos.node.children.length)
+                          set(to(pos.c, pos.c.root));
+                        play(!playing);
+                      }}
+                    />
+                    <Action
+                      name="JumpNext"
+                      label="Следующая глава"
+                      disabled={index === chapters.length - 1}
+                      onClick={() => go(chapters[index + 1])}
+                    />
+                    <Action
+                      name="PlusButton"
+                      label="Добавить новую главу"
+                      onClick={add}
+                    />
+                  </div>
+                  <div className="chapter-lines chapters scroll">
+                    {chapters.map((ch, i) => (
+                      <div
+                        className="chapter-row"
+                        key={ch.id}
+                        data-current={pos.c.id === ch.id}
+                      >
+                        <button
+                          aria-pressed={pos.c.id === ch.id}
+                          title={ch.title}
+                          onClick={() => go(ch)}
+                        >
+                          <b>{i + 1}</b>
+                          <span className="grow truncate">{ch.title}</span>
+                          {ch.headers.Result && ch.headers.Result !== "*" && (
+                            <span className="result">{ch.headers.Result}</span>
+                          )}
+                        </button>
+                        <Action
+                          name="Gear"
+                          label={`Настройки главы: ${ch.title}`}
+                          onClick={() => configure(ch)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <div className="prose">
+                <Text
+                  value={metadata.text}
+                  jump={{
+                    pos,
+                    set: (cursor) => {
+                      set(cursor);
+                      reveal(false);
+                    },
                   }}
                 />
-                <Action
-                  label="Следующая глава"
-                  disabled={index === item.chapters.length - 1}
-                  onClick={() => go(item.chapters[index + 1])}
-                >
-                  →
-                </Action>
-                <Action
-                  label="Последняя глава"
-                  disabled={index === item.chapters.length - 1}
-                  onClick={() => go(item.chapters.at(-1)!)}
-                >
-                  ↠
-                </Action>
+                <div className="connections">
+                  <Relations
+                    notes={notes.filter((n) => n.id !== id)}
+                    selected={item.related}
+                    disabled={busy || marking}
+                    change={(ids) =>
+                      run(async () => {
+                        const saved = await saveStudy(item, ids);
+                        Object.assign(item, saved, { related: ids });
+                        await refresh();
+                      })
+                    }
+                    follow={(n) => choose(n, [...history, id])}
+                  />
+                </div>
+                {!pos && (
+                  <button className="add-line" onClick={add}>
+                    <Glyph name="PlusButton" />
+                    Добавить новую главу
+                  </button>
+                )}
               </div>
-              {article}
-            </>
-          )}
+            </div>
+          </article>
         </aside>
-        {pos ? (
+        {pos && (
           <Study
             key={id}
             pos={pos}
@@ -753,8 +568,6 @@ export function Studio({
             pause={() => play(false)}
             settings={() => configure(pos.c)}
           />
-        ) : (
-          article
         )}
       </main>
       {editor}
@@ -773,24 +586,40 @@ export function Studio({
             >
               Добавить новую главу
             </Action>
+            <Action name="PlusButton" label="Создать знание" onClick={newNote}>
+              Создать знание
+            </Action>
+            {chapters.length > 2 && (
+              <>
+                <Action
+                  name="JumpFirst"
+                  label="Первая глава"
+                  disabled={!index}
+                  onClick={() => {
+                    close();
+                    go(chapters[0]);
+                  }}
+                >
+                  Первая глава
+                </Action>
+                <Action
+                  name="JumpLast"
+                  label="Последняя глава"
+                  disabled={index === chapters.length - 1}
+                  onClick={() => {
+                    close();
+                    go(chapters.at(-1)!);
+                  }}
+                >
+                  Последняя глава
+                </Action>
+              </>
+            )}
             <Action name="Expand" label="Режим студии" onClick={zoom}>
               {immersive ? "Показать навигацию" : "Скрыть навигацию"}
             </Action>
           </>,
         )}
-      {dialog === "tags" && (
-        <Modal title="Теги" close={close}>
-          <TagPicker
-            initial={tags}
-            notes={notes}
-            count={(s) => selectedNotes(notes, s, hits, kind).length}
-            apply={(s) => {
-              filter(s);
-              close();
-            }}
-          />
-        </Modal>
-      )}
       {dialog === "add" && (
         <Import
           mode="FEN"
@@ -815,6 +644,8 @@ export function Studio({
             cursors.current.delete(chapter.id);
             if (chapter.id === pos?.c.id) {
               lastChapter.current.delete(id);
+              play(false);
+              reveal(false);
               if (item.chapters.length) go(item.chapters[0]);
             }
             configure(undefined);

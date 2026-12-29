@@ -12,7 +12,6 @@ import {
   setRepertoireAttachment,
 } from "./api";
 import { CombinedRepertoire } from "./CombinedRepertoire";
-import { RepertoireTraining } from "./RepertoireTraining";
 import { KnowledgeEditor } from "./KnowledgeEditor";
 import { sideLabel } from "./presentation";
 import type {
@@ -29,8 +28,7 @@ export interface RepertoireTarget {
   nodeId?: string;
   initialFen?: string;
   initialLinks?: KnowledgeLink[];
-  mode?: "create" | "import" | "list" | "train";
-  side?: "white" | "black";
+  mode?: "create" | "import" | "list";
   requestId?: string | number;
 }
 export interface RepertoireContext {
@@ -68,16 +66,9 @@ export function Repertoire({
 }: Props) {
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [target, setTarget] = useState<RepertoireTarget | null>(
-    initialTarget?.mode === "list" || initialTarget?.mode === "train"
-      ? null
-      : (initialTarget ?? null),
+    initialTarget?.mode === "list" ? null : (initialTarget ?? null),
   );
   const [combined, setCombined] = useState<KnowledgeDocument | null>(null);
-  const [training, setTraining] = useState<{
-    chapterId?: string;
-    nodeId?: string;
-    sourceDocumentId?: string;
-  } | null>(null);
   const [side, setSide] = useState<"white" | "black">(initialSide);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -159,40 +150,13 @@ export function Repertoire({
     if (initialTarget) {
       lastContext.current = null;
       setCombined(null);
-      setTraining(null);
-      if (initialTarget.mode === "train") {
-        const trainingSide = initialTarget.side ?? side;
-        setSide(trainingSide);
-        setTarget(null);
-        setBusy("Открытие повторения…");
-        const request = ++unionGeneration.current;
-        void loadCombinedRepertoire(trainingSide)
-          .then((value) => {
-            if (request !== unionGeneration.current) return;
-            if (!value.chapters.length)
-              throw new Error("В выбранном репертуаре нет вариантов");
-            setCombined(value);
-            setTraining({
-              chapterId: initialTarget.chapterId,
-              nodeId: initialTarget.nodeId,
-              sourceDocumentId: initialTarget.documentId,
-            });
-          })
-          .catch((reason) => {
-            if (request === unionGeneration.current)
-              setError(errorMessage(reason));
-          })
-          .finally(() => {
-            if (request === unionGeneration.current) setBusy("");
-          });
-      } else setTarget(initialTarget.mode === "list" ? null : initialTarget);
+      setTarget(initialTarget.mode === "list" ? null : initialTarget);
     }
   }, [
     initialTarget?.documentId,
     initialTarget?.chapterId,
     initialTarget?.nodeId,
     initialTarget?.mode,
-    initialTarget?.side,
     initialTarget?.requestId,
   ]);
   useEffect(() => {
@@ -303,16 +267,14 @@ export function Repertoire({
       </button>
     );
   }
-  async function showCombined(train = false) {
+  async function showCombined() {
     setError("");
     setBusy("Открытие репертуара…");
     const request = ++unionGeneration.current;
     try {
       const value = await loadCombinedRepertoire(side);
-      if (request === unionGeneration.current && value.chapters.length) {
+      if (request === unionGeneration.current && value.chapters.length)
         setCombined(value);
-        setTraining(train ? {} : null);
-      }
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -350,17 +312,6 @@ export function Repertoire({
   );
   const legacy = documents.filter((item) => !item.attachment);
 
-  if (training && combined)
-    return (
-      <RepertoireTraining
-        document={combined}
-        initialChapterId={training.chapterId}
-        initialNodeId={training.nodeId}
-        initialSourceDocumentId={training.sourceDocumentId}
-        active={active}
-        onClose={() => setTraining(null)}
-      />
-    );
   if (target)
     return (
       <div className="repertoire-workspace">
@@ -406,9 +357,6 @@ export function Repertoire({
           document={combined}
           onClose={() => setCombined(null)}
           onExport={() => void exportCombined()}
-          onTrain={(chapterId, nodeId, sourceDocumentId) =>
-            setTraining({ chapterId, nodeId, sourceDocumentId })
-          }
           onOpenSource={(source) => {
             setCombined(null);
             setTarget({
@@ -492,13 +440,6 @@ export function Repertoire({
               </button>
               <button disabled={!!busy} onClick={() => void exportCombined()}>
                 Экспорт PGN
-              </button>
-              <button
-                className="primary"
-                disabled={!!busy}
-                onClick={() => void showCombined(true)}
-              >
-                Тренировать
               </button>
               <span>{attached.length} PGN</span>
             </div>

@@ -9,7 +9,10 @@ if (!process.env.CHESSPUSH_TEST_DATA || !process.env.CHESSPUSH_TEST_CDP)
   throw new Error(
     "Run tools/check-knowledge-native.mjs with an isolated profile",
   );
-const artifacts = resolve(process.env.CHESSPUSH_TRAINING_ARTIFACTS);
+const artifacts = resolve(process.env.CHESSPUSH_TEST_ARTIFACTS);
+const enginePath = process.env.CHESSPUSH_STOCKFISH;
+if (!enginePath)
+  throw Error("Set CHESSPUSH_STOCKFISH to the local Stockfish executable");
 await mkdir(artifacts, { recursive: true });
 const browser = await chromium.connectOverCDP(process.env.CHESSPUSH_TEST_CDP);
 const page = browser.contexts()[0].pages()[0];
@@ -100,6 +103,10 @@ async function dialogResponse(command, result) {
 }
 const fen = "rnbqkbnr/pp2pppp/2p5/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3";
 const root = page.locator(".knowledge-studio");
+const cards = root.locator(".open-book");
+const search = root.getByRole("searchbox", { name: "Поиск по знаниям" });
+const type = root.getByRole("combobox", { name: "Тип знания" });
+const order = root.getByRole("combobox", { name: "Сортировка" });
 const btn = (name) => root.getByRole("button", { name, exact: true });
 const click = (name) => btn(name).click();
 const boxNamed = (name) => root.getByRole("textbox", { name, exact: true });
@@ -203,6 +210,31 @@ try {
   await expect
     .poll(async () => (await load(position.id)).chapters[0].root.shapes)
     .toEqual([{ orig: "c3", brush: "green" }]);
+  await expect(root.locator(".root-only [data-brush=green]")).toBeVisible();
+  // An absent engine cannot silently run a bundled fallback or save annotations.
+  await click("Разметить");
+  await expect(root.locator(".engine [role=alert]")).toContainText("Настройки");
+  expect(
+    (await load(position.id)).chapters[0].root.comments.join(" "),
+  ).not.toContain("[%eval");
+  await click("Настроить движок");
+  const settings = page.getByRole("dialog", { name: "Настройки", exact: true });
+  await settings.getByLabel("Путь к Stockfish").fill(enginePath);
+  await settings.getByRole("button", { name: "Проверить движок" }).click();
+  // The unoptimized native build hashes the entire executable before each probe.
+  await expect(settings.getByRole("status")).toContainText("Движок готов", {
+    timeout: 45000,
+  });
+  expect(await native("statistics_engine_identity")).toBeNull();
+  await settings.getByRole("button", { name: "Сохранить движок" }).click();
+  await expect(settings.getByRole("status")).toContainText(
+    "Настройки сохранены",
+    { timeout: 45000 },
+  );
+  await settings.getByRole("button", { name: "Закрыть настройки" }).click();
+  const identity = await native("statistics_engine_identity");
+  await expect(root.locator(".ceval-name")).toContainText(identity.name);
+  expect((await native("statistics_engine_config")).path).toBe(enginePath);
   await click("Разметить");
   await expect(root.locator(".ceval-score")).not.toHaveText("—", {
     timeout: 30000,
@@ -291,6 +323,9 @@ try {
     "aria-label",
     "3… Nh6",
   );
+  const activeMove = root.locator(".san[aria-current]");
+  await expect(activeMove.locator(".fig-N.black")).toBeVisible();
+  await expect(activeMove.locator(".move-face")).toHaveText("h6");
   const arrowTo = point("f5"),
     circle = point("e5");
   await page.mouse.move(to.x, to.y);
@@ -306,11 +341,17 @@ try {
       ),
   );
   await page.mouse.up({ button: "right" });
+  await expect(activeMove.locator("[data-brush]")).toHaveCount(1);
+  await expect(activeMove.locator(".shape-mark")).toHaveAttribute(
+    "title",
+    "Зелёная стрелка h6 → f5\nЗелёный кружок e5",
+  );
   await page
     .getByRole("textbox", { name: "Комментарий к позиции" })
     .fill("Альтернативное развитие коня.");
   await click("Знаки хода");
   await click("Интересный ход");
+  await expect(activeMove.locator(".move-nag")).toHaveText("!?");
   await click("Меню ходов");
   await click("Открывать главу с этой позиции");
   await saved();
@@ -369,12 +410,14 @@ try {
   await click("3. e5");
   await expect(root.locator(".variation")).toContainText("c5");
   await click("Настройки движка");
+  await expect(root.getByRole("dialog", { name: identity.name })).toBeVisible();
   await root.getByLabel("Глубина", { exact: true }).selectOption("6");
   await click("Готово");
   const fish = root.getByRole("switch", { name: "Stockfish" });
   const blue = root.locator('.cg-shapes g[cgHash*=",paleBlue"] line');
   await fish.click();
   await expect(blue).toHaveCount(1, { timeout: 30000 });
+  await expect(root.locator(".ceval-name")).toContainText("Глубина 6");
   await expect(root.locator(".engine-lines,.pv")).toHaveCount(0);
   expect((await load(theory.id)).revision).toBe(document.revision);
   await fish.click();
@@ -499,7 +542,7 @@ try {
     timeout: 30000,
   });
   await click("Пешечная цепь");
-  await expect(root.locator(".prose h1")).toHaveText("Пешечная цепь");
+  await expect(root.locator(".book-heading h1")).toHaveText("Пешечная цепь");
   await checkFen(fen);
   await expect
     .poll(async () => {
@@ -510,7 +553,7 @@ try {
   expect((await load(position.id)).chapters[0].root.shapes).toEqual([
     { orig: "c3", brush: "green" },
   ]);
-  await click("Вернуться к предыдущему знанию");
+  await click("Назад");
   await expect(root.locator(".study")).toHaveAttribute(
     "data-node",
     document.chapters[2].root.id,
@@ -520,27 +563,45 @@ try {
     "aria-label",
     "3. e5",
   );
-  await click("Библиотека");
-  await page
-    .getByRole("combobox", { name: "Тип знания" })
-    .selectOption("Позиция");
-  await expect(root.locator(".results button")).toHaveCount(1);
-  await page.getByRole("combobox", { name: "Тип знания" }).selectOption("");
-  await page.getByRole("searchbox", { name: "Поиск знаний" }).fill("Структура");
-  await expect(root.locator(".results button")).toHaveCount(2);
+  await click("Назад");
+  await expect(root.locator(".diagram")).toHaveCount(0);
+  await expect(cards).toHaveCount(2);
+  await expect(root.locator(".book .chip").first()).toHaveCSS(
+    "background-color",
+    "rgb(207, 228, 248)",
+  );
+  await root.locator(".book .chip").first().click();
+  await expect(btn("Снять фильтр: Структура")).toBeVisible();
+  await type.selectOption("Позиция");
+  await expect(cards).toHaveText(["Пешечная цепь"]);
+  await search.fill("Структура");
+  await order.selectOption("chapters");
+  await type.selectOption("");
+  await expect(cards).toHaveText([theory.title, "Пешечная цепь"]);
+  await root
+    .locator(".chapter-preview button")
+    .filter({ hasText: "Ключевая позиция" })
+    .click();
+  await expect(root.locator(".diagram")).toHaveAttribute("data-node", moved.id);
+  await click("Назад");
+  await expect(search).toHaveValue("Структура");
+  await expect(order).toHaveValue("chapters");
+  await expect(btn("Снять фильтр: Структура")).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  await page.screenshot({
+    path: join(artifacts, "knowledge-library-dark.png"),
+    fullPage: true,
+  });
+  await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
   await page.screenshot({
     path: join(artifacts, "knowledge-library-light.png"),
     fullPage: true,
   });
   await page.reload();
   await page.getByRole("button", { name: "Знания", exact: true }).click();
-  await click("Библиотека");
-  await expect(root.locator(".results button")).toHaveCount(2);
-  await root
-    .locator(".results button")
-    .filter({ hasText: theory.title })
-    .click();
-  await expect(root.locator(".prose .chip").first()).toHaveCSS(
+  await expect(cards).toHaveCount(2);
+  await cards.filter({ hasText: theory.title }).click();
+  await expect(root.locator(".reader .chip").first()).toHaveCSS(
     "background-color",
     "rgb(207, 228, 248)",
   );
@@ -583,17 +644,17 @@ try {
   await expect(root.locator(".mini cg-board")).toHaveCount(3);
   await page.keyboard.press("Escape");
   await click("Перевернуть доску");
-  await click("Библиотека");
-  const search = root.getByRole("searchbox", { name: "Поиск знаний" });
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
   await search.fill("Каро-Канн: планы");
-  await expect(root.locator(".results button")).toHaveCount(1);
+  await expect(cards).toHaveCount(1);
+  await search.press("Enter");
   await expect(root.locator(".diagram")).toHaveAttribute("data-node", moved.id);
-  await page.keyboard.press("Escape");
   await click("Пешечная цепь");
-  await click("Вернуться к предыдущему знанию");
+  await click("Назад");
   await expect(root.locator(".diagram .orientation-black")).toHaveCount(1);
   await expect(root.locator(".diagram")).toHaveAttribute("data-node", moved.id);
-  await click("Библиотека");
+  await page.keyboard.press("Escape");
   await expect(search).toHaveValue("Каро-Канн: планы");
   await click("Сбросить фильтры");
   await page.keyboard.press("Escape");
@@ -617,19 +678,17 @@ try {
   await saved();
   await expect(root.locator("cg-board")).toHaveCount(0);
   await expect(root.locator(".prose")).toContainText("Сначала шахи");
+  await click("Назад");
+  await expect(root.locator(".excerpt")).toHaveText("Сначала шахи и взятия.");
   await click("Теги");
   await root.getByRole("checkbox", { name: /Без тегов/ }).check();
   await click("Применить · 1");
-  await expect(root.locator(".results button")).toHaveCount(1);
+  await expect(cards).toHaveText(["Правило"]);
   await click("Сбросить фильтры");
-  await click("Библиотека");
-  await root.getByRole("searchbox", { name: "Поиск знаний" }).fill("взятия");
-  await expect(root.locator(".results button")).toHaveCount(1);
+  await search.fill("взятия");
+  await expect(cards).toHaveText(["Правило"]);
   await click("Сбросить фильтры");
-  await root
-    .locator(".results button")
-    .filter({ hasText: theory.title })
-    .click();
+  await cards.filter({ hasText: theory.title }).click();
   await click("Пешечная цепь");
   await expect(root.locator(".jump")).toHaveText(theory.title);
   await click(`Удалить связь: ${theory.title}`);
@@ -649,9 +708,8 @@ try {
     .getByRole("dialog", { name: "Удалить знание?" })
     .getByRole("button", { name: "Удалить", exact: true })
     .click();
-  await click("Библиотека");
-  await expect(root.locator(".results button")).toHaveCount(2);
-  await expect(root.locator(".results")).not.toContainText("Пешечная цепь");
+  await expect(cards).toHaveCount(2);
+  await expect(root.locator(".shelf")).not.toContainText("Пешечная цепь");
   expect(await native("knowledge_tag_suggestions", { query: "Стр" })).toEqual([
     "Структура",
   ]);
@@ -669,7 +727,7 @@ try {
           "real board drag",
           "headers/comments/NAG/shapes/RAV roundtrip",
           "native file export",
-          "catalog filters and delete",
+          "study cards, chapter links, combined filters, sorting, shortcuts and delete",
           "light/dark and 900px layout",
           "offline Stockfish arrows, persistent chapter analysis, chart visibility",
           "chart resizing and concurrent drawing, engine marking and linked navigation",

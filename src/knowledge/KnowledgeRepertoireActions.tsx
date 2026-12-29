@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { useKnowledgeInRepertoire } from "./api";
 import type { KnowledgeEditorActions } from "./KnowledgeEditor";
-import type { RepertoireTarget } from "./Repertoire";
 
 export interface SourceGameTarget {
   gameId: string;
@@ -12,14 +11,12 @@ export interface SourceGameTarget {
 
 export function KnowledgeRepertoireActions({
   actions,
-  onOpenRepertoire,
   onOpenSourceGame,
 }: {
   actions: Pick<
     KnowledgeEditorActions,
     "document" | "navigation" | "busy" | "commit"
   >;
-  onOpenRepertoire?: (target: RepertoireTarget) => void;
   onOpenSourceGame?: (target: SourceGameTarget) => void;
 }) {
   const { document, navigation, busy, commit } = actions;
@@ -98,27 +95,6 @@ export function KnowledgeRepertoireActions({
           </button>
         </div>
       </details>
-      {active &&
-        onOpenRepertoire &&
-        (document.side === "white" || document.side === "black") && (
-          <button
-            disabled={busy || !navigation}
-            onClick={() =>
-              commit((current, position) => {
-                if (current.side !== "white" && current.side !== "black")
-                  return;
-                onOpenRepertoire({
-                  mode: "train",
-                  side: current.side,
-                  documentId: current.id,
-                  chapterId: position.chapter_id,
-                });
-              })
-            }
-          >
-            Повторить
-          </button>
-        )}
       {source?.type === "occurrence" && onOpenSourceGame && (
         <button
           disabled={busy}

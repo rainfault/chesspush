@@ -4,10 +4,24 @@
   --ledge: clamp(12px, 1.24vw, 28px);
   --paper-radius: clamp(7px, 0.62vw, 12px);
   --shadow: 0 1px 3px #0002, 0 3px 8px #0001;
+  --move-ink: color-mix(in srgb, var(--text) 85%, black);
+  --arrow-green: #15781b;
+  --arrow-red: #ac3131;
+  --arrow-blue: #145cb1;
+  --arrow-yellow: #cc8000;
 }
 :root[data-theme="dark"] .knowledge-studio:not([hidden]) {
   --orange: #ff8635;
   --shadow: 0 2px 6px #0004;
+  --move-ink: color-mix(in srgb, var(--text) 65%, white);
+  --arrow-green: #7bbb59;
+  --arrow-red: #f27870;
+  --arrow-blue: #68adf4;
+  --arrow-yellow: #ecac36;
+}
+:root[data-theme="dark"] .knowledge-studio .move-face .fig.black,
+.knowledge-studio .san[aria-current] .fig.black {
+  filter: drop-shadow(0 0 0.7px white) drop-shadow(0 0 0.5px white);
 }
 .app-workspace:has(> .knowledge-studio:not([hidden]) .immersive) .app-header {
   display: none;
@@ -63,23 +77,23 @@
   .study-page button:not(.primary):not(.soft):not(.chip):not(.san) {
     font-weight: inherit;
   }
-  .study-page :is(.rail-tabs, .chapter-nav, .study-tools, .move-nav) {
+  .study-page :is(.study-tools, .move-nav) {
     display: flex;
     align-items: stretch;
     flex: none;
     color: var(--secondary);
   }
-  .study-page :is(.rail-tabs, .chapter-nav, .study-tools, .move-nav) button {
+  .study-page :is(.study-tools, .move-nav) button {
     flex: 1;
     border-radius: 0;
     min-height: 0;
     padding: 0;
   }
-  .study-page :is(.rail-tabs, .study-tools) button:hover {
+  .study-page .study-tools button:hover {
     color: var(--orange);
     background: transparent;
   }
-  .study-page :is(.rail-tabs, .study-tools) [aria-pressed="true"]:not(.rec) {
+  .study-page .study-tools [aria-pressed="true"]:not(.rec) {
     color: var(--orange);
     box-shadow: 0 2px var(--orange);
     z-index: 1;
@@ -89,33 +103,10 @@
     display: none;
   }
 
-  /* Chapters and the study text occupy the two left-hand Study panels. */
+  /* Chapter navigation and study text. */
   .rail {
     grid-area: rail;
     container-type: inline-size;
-    height: min(var(--available), max(var(--size), 526px));
-  }
-  .rail-tabs {
-    height: var(--bar);
-    font-size: clamp(14px, 4.65cqw, 17px);
-    white-space: nowrap;
-  }
-  .rail-tabs .licon {
-    font-size: clamp(16px, 5.6cqw, 20px);
-  }
-  .study-page .rail-tabs :is(.chapters-tab, .books-tab) {
-    flex: 1.95;
-  }
-  .rail-tabs .books-tab b {
-    font-size: 13px;
-    color: var(--accent);
-  }
-  .rail-tabs [aria-label="Создать знание"] {
-    color: var(--accent);
-  }
-  .chapter-paper {
-    flex: none;
-    height: clamp(126px, calc(var(--size) * 0.245), 280px);
   }
   .chapter-row {
     display: flex;
@@ -171,56 +162,8 @@
     font-size: 1.05em;
     color: var(--accent);
   }
-  .chapter-nav {
-    --separator: clamp(14px, 2.1dvh, 24px);
-    height: calc(clamp(31px, 3.8dvh, 42px) + var(--separator));
-    padding-bottom: var(--separator);
-    background: linear-gradient(
-      var(--surface-muted) calc(100% - var(--separator)),
-      transparent 0
-    );
-    font: 21px/1 var(--font);
-    position: relative;
-  }
-  .chapter-nav::after {
-    content: "";
-    width: 17px;
-    height: 2px;
-    background: var(--border);
-    border-radius: 4px;
-    position: absolute;
-    left: calc(50% - 8px);
-    bottom: calc(var(--separator) / 2 - 1px);
-  }
-  .chapter-nav .licon {
-    font-size: 15px;
-  }
-  .knowledge {
-    flex: 1;
-  }
-  .byline {
-    display: flex;
-    align-items: center;
-    padding: 0 6px 0 13px;
-    min-height: 37px;
-    color: var(--secondary);
-    font-size: 15px;
-  }
-  .byline button {
-    padding: 0;
-    width: 30px;
-  }
-  .byline .licon {
-    font-size: 16px;
-  }
   .prose {
-    padding: 1px clamp(12px, 4cqw, 20px) 16px;
     overflow-wrap: anywhere;
-  }
-  .prose h1 {
-    font-size: clamp(18px, 6.1cqw, 23px);
-    font-weight: 500;
-    margin-bottom: 12px;
   }
   .prose p,
   .prose .jump {
@@ -229,11 +172,6 @@
   }
   .prose p + p {
     margin-top: 10px;
-  }
-  .prose .tags .chip {
-    min-height: 24px;
-    padding: 3px 7px;
-    border-radius: 5px;
   }
   .prose .link-anchor {
     anchor-name: --study-links;
@@ -275,46 +213,9 @@
     padding: 12px 0 0;
     font-size: 15px;
   }
-  .catalogue {
-    flex: 1;
-  }
-  .catalogue .searchbox {
-    background: var(--surface);
-    box-shadow: none;
-    border-radius: 0;
-    min-height: 40px;
-    padding: 0 12px;
-  }
-  .catalogue .results {
-    flex: 1;
-  }
-  .catalogue .list-title button {
-    padding: 5px;
-  }
-  .catalogue .licon {
-    font-size: 16px;
-  }
-  .text-page {
-    max-width: 1250px;
-    grid-template-areas: "rail text";
-    grid-template-columns: minmax(225px, 0.42fr) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    height: var(--available);
-  }
-  .text-page .rail {
-    height: 100%;
-  }
-  .text-page .knowledge {
-    grid-area: text;
-    margin-top: var(--bar);
-    padding: 8px clamp(6px, 2vw, 26px);
-  }
   .text-page .prose p {
     font-size: 17px;
     line-height: 1.7;
-  }
-  .text-page .prose h1 {
-    font-size: 26px;
   }
 
   /* Clock and chapter tools under the board. */
@@ -526,6 +427,7 @@
   }
   .ceval-name {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     flex: 1;
     font-size: clamp(13px, 3.9cqw, 15px);
@@ -543,41 +445,11 @@
     font-size: clamp(13px, 4cqw, 15px);
     min-height: 30px;
   }
-  .sheet .notation {
-    display: block;
-    font: 400 clamp(16px, 5.45cqw, 21px)/1.3 var(--font-moves);
-    scrollbar-width: thin;
-  }
-  .sheet .ply-row {
-    grid-template-columns: 12% repeat(2, minmax(0, 1fr));
-  }
-  .sheet .ply-row .san {
-    font-weight: 400;
-    min-height: clamp(26px, 3.05dvh, 37px);
-    padding: 2px clamp(5px, 2.5cqw, 13px);
-    gap: 3px;
-  }
-  .sheet .move-no {
-    font-weight: 400;
-    font-size: 0.87em;
-    color: color-mix(in srgb, var(--text) 60%, transparent);
-  }
-  .sheet .san .score {
-    font-size: 0.75em;
-  }
-  .sheet .san[aria-current] {
-    background: hsl(209 65% 54%);
-    color: white;
-    font-weight: 600;
-  }
-  .sheet .san[aria-current] :is(.shape-mark, .score, .licon, small) {
-    color: inherit;
-  }
   .fig {
     display: inline-block;
-    width: 1.12em;
-    height: 1.12em;
-    vertical-align: -0.18em;
+    width: 1.15em;
+    height: 1.15em;
+    margin-inline: -0.07em 0.015em;
     background: center/contain no-repeat;
   }
   .fig-N {
@@ -594,6 +466,21 @@
   }
   .fig-K {
     background-image: url("/lichess/piece/cburnett/wK.svg");
+  }
+  .fig-N.black {
+    background-image: url("/lichess/piece/cburnett/bN.svg");
+  }
+  .fig-B.black {
+    background-image: url("/lichess/piece/cburnett/bB.svg");
+  }
+  .fig-R.black {
+    background-image: url("/lichess/piece/cburnett/bR.svg");
+  }
+  .fig-Q.black {
+    background-image: url("/lichess/piece/cburnett/bQ.svg");
+  }
+  .fig-K.black {
+    background-image: url("/lichess/piece/cburnett/bK.svg");
   }
   .final-score {
     flex: none;
@@ -668,18 +555,6 @@
     display: none;
   }
   @container (width < 296px) {
-    .rail-tabs .licon {
-      font-size: 15px;
-    }
-    .study-page .rail-tabs .books-tab {
-      flex: 2.55;
-    }
-    .rail-tabs .books-tab b {
-      display: none;
-    }
-    .study-page .rail-tabs button {
-      font-size: 13px;
-    }
     .sheet .engine header {
       padding-inline: 4px;
       gap: 4px;
@@ -701,12 +576,6 @@
     .ceval-name {
       font-size: 12px;
     }
-    .sheet .san .score {
-      font-size: 12px;
-    }
-    .sheet .shape-mark svg {
-      width: 12px;
-    }
   }
   @container (width < 257px) {
     .sheet .engine header {
@@ -725,18 +594,11 @@
       min-height: 25px;
       padding: 3px;
     }
-    .rail-tabs [aria-label="Поиск"] {
-      display: none;
-    }
     .chapter-row .result {
       display: none;
     }
   }
   @container (width < 216px) {
-    .study-page .rail-tabs :is(.chapters-tab, .books-tab) {
-      flex: 0 1 auto;
-      padding-inline: 4px;
-    }
     .add-line {
       font-size: 13px;
       padding-left: 6px;
@@ -763,14 +625,6 @@
     .study-page .study-tools .licon {
       font-size: 16px;
     }
-    .sheet .ply-row .san {
-      padding-inline: 3px;
-      font-size: 15px;
-      min-height: 23px;
-    }
-    .sheet .san .score {
-      font-size: 11.5px;
-    }
     .sheet .final-score {
       font-size: 14px;
     }
@@ -784,28 +638,10 @@
     .chapter-row .result {
       display: none;
     }
-    .chapter-paper {
-      height: 118px;
-    }
-    .rail .prose {
-      padding-inline: 9px;
-    }
-    .rail .prose h1 {
-      font-size: 16px;
-    }
     .rail .prose p,
     .rail .prose .jump {
       font-size: 13px;
       line-height: 1.45;
-    }
-    .rail .prose .tags .chip {
-      font-size: 12px;
-      padding: 2px 6px;
-      min-height: 21px;
-    }
-    .rail .byline {
-      padding-left: 9px;
-      font-size: 14px;
     }
     .rail .add-line {
       font-size: 13px;
@@ -826,14 +662,6 @@
       grid-template-rows: 34px var(--size) auto;
       max-height: calc(var(--available) + 34px);
       width: 96vw;
-      margin-top: 0;
-    }
-    .study-page.text-page {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "top" "text";
-      grid-template-rows: 34px minmax(0, 1fr);
-    }
-    .text-page .knowledge {
       margin-top: 0;
     }
     .compact-top {

@@ -21,7 +21,6 @@ pub mod graph_overlay;
 #[cfg(test)]
 mod library_tests;
 pub mod study;
-pub mod training;
 
 const MAX_NODES: usize = 50_000;
 const MAX_DEPTH: usize = 512;

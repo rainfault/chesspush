@@ -21,8 +21,6 @@ const labels: Record<string, string> = {
   games: "Партии",
   knowledge: "Знания",
   repertoire: "Репертуары",
-  reviews: "Повторения",
-  sessions: "Учебные сессии",
 };
 
 export function ProfileSettings({

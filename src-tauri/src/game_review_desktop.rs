@@ -3,21 +3,13 @@ use crate::{
     domain::AppError,
     game_review,
     knowledge::KnowledgeDocument,
-    statistics::desktop::{StatisticsRuntime, command_activity},
+    statistics::desktop::{LiveSearch, StatisticsRuntime, command_activity},
     storage,
 };
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 use tauri::{Emitter, Manager};
 
-struct LiveJob {
-    id: String,
-    cancel: Arc<AtomicBool>,
-}
-static LIVE_JOB: Mutex<Option<LiveJob>> = Mutex::new(None);
-static LIVE_GATE: Mutex<()> = Mutex::new(());
+static REVIEW_SEARCH: LiveSearch = LiveSearch::new();
 fn notify(app: &tauri::AppHandle) {
     for name in [
         "game-review-updated",
@@ -158,20 +150,21 @@ pub async fn game_review_compare(
     request_id: String,
     progress: tauri::ipc::Channel<serde_json::Value>,
 ) -> Result<game_review::studio::Comparison, AppError> {
-    search(app, request_id, move |conn, cancel| {
-        game_review::studio::compare(
-            conn,
-            &document_id,
-            revision,
-            cancel,
-            |name, evidence, done, total| {
-                let _ = progress.send(
+    REVIEW_SEARCH
+        .run(app, request_id, move |conn, cancel| {
+            game_review::studio::compare(
+                conn,
+                &document_id,
+                revision,
+                cancel,
+                |name, evidence, done, total| {
+                    let _ = progress.send(
                     serde_json::json!({"name":name,"position":evidence,"done":done,"total":total}),
                 );
-            },
-        )
-    })
-    .await
+                },
+            )
+        })
+        .await
 }
 #[tauri::command]
 pub async fn game_review_evaluate(
@@ -182,68 +175,13 @@ pub async fn game_review_evaluate(
     node_id: String,
     request_id: String,
 ) -> Result<game_review::LiveEvaluation, AppError> {
-    search(app, request_id, move |conn, cancel| {
-        game_review::evaluate(conn, &document_id, revision, &chapter_id, &node_id, cancel)
-    })
-    .await
-}
-async fn search<T: Send + 'static>(
-    app: tauri::AppHandle,
-    request_id: String,
-    run: impl FnOnce(&rusqlite::Connection, &mut dyn FnMut() -> bool) -> Result<T, AppError>
-    + Send
-    + 'static,
-) -> Result<T, AppError> {
-    if request_id.is_empty() || request_id.len() > 100 {
-        return Err(AppError::new("validation", "Некорректный запрос анализа"));
-    }
-    let activity = command_activity(&app)?;
-    let runtime = app.state::<Arc<StatisticsRuntime>>().inner().clone();
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut job = LIVE_JOB
-            .lock()
-            .map_err(|_| AppError::new("game_review", "Анализ недоступен"))?;
-        if let Some(previous) = job.as_ref() {
-            previous.cancel.store(true, Ordering::Relaxed);
-        }
-        *job = Some(LiveJob {
-            id: request_id.clone(),
-            cancel: cancel.clone(),
-        });
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let _activity = activity;
-        let result = (|| {
-            let _gate = LIVE_GATE
-                .lock()
-                .map_err(|_| AppError::new("game_review", "Анализ недоступен"))?;
-            if cancel.load(Ordering::Relaxed) || runtime.shutdown.load(Ordering::Relaxed) {
-                return Err(AppError::new("cancelled", "Анализ отменён"));
-            }
-            run(&storage::open(&runtime.database)?, &mut || {
-                cancel.load(Ordering::Relaxed) || runtime.shutdown.load(Ordering::Relaxed)
-            })
-        })();
-        if let Ok(mut job) = LIVE_JOB.lock()
-            && job.as_ref().is_some_and(|job| job.id == request_id)
-        {
-            *job = None;
-        }
-        result
-    })
-    .await
-    .map_err(|_| AppError::new("game_review", "Не удалось выполнить анализ позиции"))?
+    REVIEW_SEARCH
+        .run(app, request_id, move |conn, cancel| {
+            game_review::evaluate(conn, &document_id, revision, &chapter_id, &node_id, cancel)
+        })
+        .await
 }
 #[tauri::command]
 pub fn game_review_cancel_evaluation(request_id: String) -> Result<(), AppError> {
-    let job = LIVE_JOB
-        .lock()
-        .map_err(|_| AppError::new("game_review", "Анализ недоступен"))?;
-    if let Some(job) = job.as_ref()
-        && job.id == request_id
-    {
-        job.cancel.store(true, Ordering::Relaxed);
-    }
-    Ok(())
+    REVIEW_SEARCH.cancel(&request_id)
 }

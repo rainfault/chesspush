@@ -11,7 +11,7 @@ const profile = process.env.CHESSPUSH_TEST_DATA;
 const endpoint = process.env.CHESSPUSH_TEST_CDP;
 if (!profile || !endpoint || !resolve(profile).startsWith(resolve(".qa") + sep))
   throw new Error("Use the isolated native runner with a profile inside .qa");
-const artifacts = resolve(process.env.CHESSPUSH_TRAINING_ARTIFACTS);
+const artifacts = resolve(process.env.CHESSPUSH_TEST_ARTIFACTS);
 await mkdir(artifacts, { recursive: true });
 const seeded = await promisify(execFile)(
   "cargo",

@@ -6,10 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { indexChapter, moveLabel } from "../navigation";
-import { nagLabel, notationProjection } from "../presentation";
+import { indexChapter, moveInfo, moveLabel } from "../navigation";
+import { COMMON_NAGS, nagLabel, notationProjection } from "../presentation";
 import type { VariationNode } from "../types";
-import { annotation, shapeLabel, type Note, type Example } from "./material";
+import { annotation, shapeMarks, type Note, type Example } from "./material";
 import { Icon } from "./ui";
 export type Cursor = { chapter?: string; node?: string; lineEnd?: string };
 export const Active = createContext(false);
@@ -93,18 +93,38 @@ function comment(n: VariationNode) {
     .join("\n")
     .trim();
 }
-function Shapes({ node }: { node: VariationNode }) {
-  if (!node.shapes.length) return null;
-  const label = shapeLabel(node);
-  const arrow = node.shapes.some((s) => s.dest);
-  const circle = node.shapes.some((s) => !s.dest);
+function Shapes({ marks }: { marks: ReturnType<typeof shapeMarks> }) {
+  if (!marks) return null;
   return (
-    <span className="shape-mark" role="img" aria-label={label} title={label}>
-      <Icon
-        name={arrow ? (circle ? "shapes" : "diagonal") : "circle"}
-        size={15}
-      />
+    <span
+      className="shape-mark"
+      role="img"
+      aria-label={marks.label}
+      title={marks.details}
+    >
+      {Array.from(marks.groups, ([brush, { arrow, circle }]) => (
+        <span key={brush} data-brush={brush}>
+          <Icon
+            name={arrow ? (circle ? "shapes" : "diagonal") : "circle"}
+            size={15}
+          />
+        </span>
+      ))}
     </span>
+  );
+}
+
+function figurine(node: VariationNode) {
+  const san = node.san ?? "";
+  // Only replace the piece letter, including the promoted piece in e.g. exd8=Q+.
+  const piece = san.match(/^[KQRBN]|(?<==)[QRBN]/);
+  if (piece?.index === undefined) return san;
+  return (
+    <>
+      {san.slice(0, piece.index)}
+      <i aria-hidden className={`fig fig-${piece[0]} ${moveInfo(node).side}`} />
+      {san.slice(piece.index + 1)}
+    </>
   );
 }
 
@@ -114,15 +134,14 @@ export function Notation({
   branches,
   comments,
   scores,
-  renderSan,
 }: MoveProps & {
   branches: boolean;
   comments: boolean;
   scores: boolean;
-  renderSan: (san: string) => ReactNode;
 }) {
   const { node, c, index } = pos;
   const box = useRef<HTMLDivElement>(null);
+  const centerOnOpen = useRef(true);
   const [intro, expand] = useState(false);
   const rootText = comments && !!comment(c.root);
   const [limit, extend] = useState(500);
@@ -132,7 +151,7 @@ export function Notation({
     Math.max(limit, Array.from(index.keys()).indexOf(node.id) + 1),
   );
   const rows: {
-    number: string;
+    number: number;
     white?: VariationNode;
     black?: VariationNode;
     lines: ReactNode[][];
@@ -143,14 +162,24 @@ export function Notation({
     const el = box.current;
     if (!el) return;
     const reveal = () => {
+      if (!el.clientHeight) return;
       const selected = el.querySelector<HTMLElement>(".san[aria-current]");
       if (!selected) el.scrollTop = 0;
       else {
         const { top, bottom } = el.getBoundingClientRect();
+        if (centerOnOpen.current) {
+          const move = selected.getBoundingClientRect();
+          const target = move.top - (el.clientHeight - move.height) / 2;
+          const row = Array.from(el.children).find(
+            (r) => r.getBoundingClientRect().bottom > target,
+          );
+          if (row) el.scrollTop += row.getBoundingClientRect().top - top;
+        }
         const move = selected.getBoundingClientRect();
         if (move.top < top || move.bottom > bottom)
           el.scrollTop += move.top - top - el.clientHeight / 3;
       }
+      centerOnOpen.current = false;
     };
     const observer = new ResizeObserver(reveal);
     observer.observe(el);
@@ -173,23 +202,37 @@ export function Notation({
   }
   function move(n: VariationNode, prefix?: string) {
     const text = comment(n);
+    const label = moveLabel(n);
+    const marks = shapeMarks(n.shapes);
+    const description = [...n.nags.map(nagLabel), marks?.details]
+      .filter(Boolean)
+      .join("\n");
     return (
       <button
         key={n.id}
         className="san"
         data-knowledge-node={n.id}
-        aria-label={moveLabel(n)}
+        aria-label={label}
         aria-current={n.id === node.id ? "step" : undefined}
         onClick={() => set(to(c, n))}
-        title={[text || moveLabel(n), shapeLabel(n)].filter(Boolean).join("\n")}
-        aria-description={shapeLabel(n) || undefined}
+        title={[text || label, marks?.details].filter(Boolean).join("\n")}
+        aria-description={description || undefined}
       >
-        <span>
+        <span className="move-face">
           {prefix && <small>{prefix}</small>}
-          {n.san && renderSan(n.san)}
-          {n.nags.map(nagLabel).join("")}
+          {figurine(n)}
         </span>
-        <Shapes node={n} />
+        {n.nags.map((nag) => (
+          <span
+            key={nag}
+            className="move-nag"
+            data-nag={nag}
+            title={COMMON_NAGS.find(([id]) => id === nag)?.[2]}
+          >
+            {nagLabel(nag)}
+          </span>
+        ))}
+        <Shapes marks={marks} />
         {text && (!comments || (prefix !== undefined && n !== node)) && (
           <Icon name="comment" size={12} />
         )}
@@ -200,7 +243,7 @@ export function Notation({
   for (const t of tokens) {
     if (t.type === "branches") continue;
     if (t.type === "move" && t.depth === 0) {
-      const number = moveLabel(t.node).split(/[.…]/)[0];
+      const { number, side } = moveInfo(t.node);
       const last = rows.at(-1);
       // When White has a variation or a comment, resume the main line with 19… etc.
       if (
@@ -209,17 +252,14 @@ export function Notation({
         (last.white && comments && comment(last.white))
       )
         rows.push({ number, lines: [] });
-      rows.at(-1)![t.node.fen.split(" ")[1] === "b" ? "white" : "black"] =
-        t.node;
+      rows.at(-1)![side] = t.node;
     } else if (t.type === "open" && t.depth === 1) {
       line = [];
       rows.at(-1)!.lines.push(line);
       previous = undefined;
     } else if (t.type === "move") {
-      const parts = moveLabel(t.node).split(" ");
-      line.push(
-        move(t.node, previous && parts[0].includes("…") ? "" : parts[0]),
-      );
+      const { side, prefix } = moveInfo(t.node);
+      line.push(move(t.node, previous && side === "black" ? "" : prefix));
       if (t.node === node) line.push(prose(t.node));
       previous = t.node;
     } else if (t.depth > 1) {
@@ -240,7 +280,7 @@ export function Notation({
                 onClick={() => set(to(c, c.root))}
                 aria-current={node === c.root ? "step" : undefined}
               >
-                Исходная позиция <Shapes node={c.root} />
+                Исходная позиция <Shapes marks={shapeMarks(c.root.shapes)} />
                 {scores && <Score node={c.root} />}
               </button>
               {rootText && (
@@ -260,7 +300,7 @@ export function Notation({
       {!rows.length && (
         <>
           <div className="root-only line">
-            Исходная позиция <Shapes node={c.root} />
+            Исходная позиция <Shapes marks={shapeMarks(c.root.shapes)} />
           </div>
           {prose(c.root)}
         </>

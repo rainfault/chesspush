@@ -45,6 +45,82 @@ impl Drop for RuntimeActivity {
 pub(crate) fn command_activity(app: &tauri::AppHandle) -> Result<RuntimeActivity, AppError> {
     RuntimeActivity::acquire(app.state::<Arc<StatisticsRuntime>>().inner().clone())
 }
+
+// Each analysis view owns its latest request. A new search waits for the
+// previous UCI process in that view to exit, including on application shutdown.
+pub(crate) struct LiveSearch {
+    job: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    gate: Mutex<()>,
+}
+
+impl LiveSearch {
+    pub(crate) const fn new() -> Self {
+        Self {
+            job: Mutex::new(None),
+            gate: Mutex::new(()),
+        }
+    }
+
+    pub(crate) async fn run<T: Send + 'static>(
+        &'static self,
+        app: tauri::AppHandle,
+        request_id: String,
+        run: impl FnOnce(&rusqlite::Connection, &mut dyn FnMut() -> bool) -> Result<T, AppError>
+        + Send
+        + 'static,
+    ) -> Result<T, AppError> {
+        if request_id.is_empty() || request_id.len() > 100 {
+            return Err(AppError::new("validation", "Некорректный запрос анализа"));
+        }
+        let activity = command_activity(&app)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut job = self
+                .job
+                .lock()
+                .map_err(|_| AppError::new("engine", "Анализ недоступен"))?;
+            if let Some((_, previous)) = job.replace((request_id.clone(), cancel.clone())) {
+                previous.store(true, Ordering::Relaxed);
+            }
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let runtime = &activity.0;
+            let result = (|| {
+                let _gate = self
+                    .gate
+                    .lock()
+                    .map_err(|_| AppError::new("engine", "Анализ недоступен"))?;
+                let mut stopped =
+                    || cancel.load(Ordering::Relaxed) || runtime.shutdown.load(Ordering::Relaxed);
+                if stopped() {
+                    return Err(AppError::new("cancelled", "Анализ отменён"));
+                }
+                run(&storage::open(&runtime.database)?, &mut stopped)
+            })();
+            if let Ok(mut job) = self.job.lock()
+                && job.as_ref().is_some_and(|(id, _)| id == &request_id)
+            {
+                *job = None;
+            }
+            result
+        })
+        .await
+        .map_err(|_| AppError::new("engine", "Не удалось выполнить анализ позиции"))?
+    }
+
+    pub(crate) fn cancel(&self, request_id: &str) -> Result<(), AppError> {
+        let job = self
+            .job
+            .lock()
+            .map_err(|_| AppError::new("engine", "Анализ недоступен"))?;
+        if let Some((id, cancel)) = job.as_ref()
+            && id == request_id
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
 #[derive(Serialize)]
 pub struct StatisticsState {
     pub accounts: Vec<store::AccountObservation>,
@@ -434,6 +510,15 @@ pub async fn statistics_reset(
 }
 
 #[tauri::command]
+pub async fn statistics_engine_identity(
+    app: tauri::AppHandle,
+) -> Result<Option<engine::EngineIdentity>, AppError> {
+    let path = database(&app);
+    tauri::async_runtime::spawn_blocking(move || engine::saved_identity(&storage::open(&path)?))
+        .await
+        .map_err(|_| AppError::new("engine", "Настройки недоступны"))?
+}
+#[tauri::command]
 pub async fn statistics_engine_config(
     app: tauri::AppHandle,
 ) -> Result<engine::EngineConfig, AppError> {
@@ -479,6 +564,7 @@ pub async fn statistics_engine_save(
             ));
         }
         let identity = engine::save_configuration(&conn, &config)?;
+        let _ = handle.emit("engine-configured", &identity);
         queue_available(&path)?;
         notify(&handle);
         Ok(identity.name)

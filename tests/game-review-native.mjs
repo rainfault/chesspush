@@ -1,5 +1,5 @@
 // Real App, Rust/SQLite and Chessground. This uses only a disposable native
-// profile and never replaces game-review, knowledge or training IPC responses.
+// profile and never replaces game-review or knowledge IPC responses.
 import { chromium, expect as baseExpect } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -13,7 +13,7 @@ const profile = process.env.CHESSPUSH_TEST_DATA;
 const endpoint = process.env.CHESSPUSH_TEST_CDP;
 if (!profile || !endpoint || !resolve(profile).startsWith(resolve(".qa") + sep))
   throw new Error("Run with the existing isolated native profile runner");
-const artifacts = resolve(process.env.CHESSPUSH_TRAINING_ARTIFACTS);
+const artifacts = resolve(process.env.CHESSPUSH_TEST_ARTIFACTS);
 await mkdir(artifacts, { recursive: true });
 const fixture = process.env.CHESSPUSH_FIXTURE_EXECUTABLE;
 const seeded = await promisify(execFile)(
@@ -218,7 +218,9 @@ async function extract(scope, title) {
   await dialog
     .getByRole("button", { name: "Сохранить знание", exact: true })
     .click();
-  await expect(page.locator(".knowledge-studio .prose h1")).toHaveText(title);
+  await expect(page.locator(".knowledge-studio .book-heading h1")).toHaveText(
+    title,
+  );
   const summary = (await documents()).find((item) => item.title === title);
   expect(summary.kind).toBe("study");
   return { summary, document: await load(summary.id) };
@@ -332,6 +334,14 @@ try {
     "statistics_account_games",
     "statistics_payloads",
   ]);
+  const history = snapshot([
+    "practice_items",
+    "practice_attempts",
+    "practice_causes",
+    "repertoire_training_sessions",
+    "repertoire_training_reviews",
+    "repertoire_training_srs",
+  ]);
   const initial = await native("game_review_list", {
     request: { limit: 100, offset: 0 },
   });
@@ -354,6 +364,9 @@ try {
     .getByRole("button", { name: "Дерево вариантов", exact: true })
     .click();
   await expect(editor()).toBeVisible();
+  await expect(
+    editor().getByRole("button", { name: /Решить заново|Моменты ·/ }),
+  ).toHaveCount(0);
   await saved();
   const engine = page.getByRole("region", {
     name: "Анализ позиции",
@@ -511,8 +524,7 @@ try {
   await theme("light");
 
   const branch = await extract("branch", "План после Nf6");
-  const studyId = branch.document.id,
-    chapterId = branch.document.chapters[0].id;
+  const studyId = branch.document.id;
   expect(branch.summary.classification).toBe("theory");
   expect(branch.document.chapters[0].root.id).not.toBe(node2.node_id);
   expect(
@@ -570,71 +582,20 @@ try {
     (await documents()).filter((item) => item.kind === "repertoire"),
   ).toHaveLength(0);
   await actions();
-  await page.getByRole("button", { name: "Повторить", exact: true }).click();
-  const training = page.getByRole("main", { name: "Тренировка репертуара" });
-  await expect(training).toBeVisible();
   await expect(
-    training.getByRole("combobox", { name: "Глава", exact: true }),
-  ).toHaveValue(JSON.stringify([studyId, chapterId]));
-  await training.getByRole("button", { name: "Начать", exact: true }).click();
-  await expect(
-    training.getByRole("progressbar", { name: "Прогресс повторения" }),
+    page.locator(".study-actions").getByText("В репертуаре", { exact: true }),
   ).toBeVisible();
-  const scope = {
-    side: "white",
-    chapter_id: chapterId,
-    source_document_id: studyId,
-  };
-  const trainingView = () =>
-    native("training_start", {
-      request: { scope, mode: "srs", restart: false, new_limit: 5 },
-    });
-  let session = await trainingView();
-  expect(session.scope).toMatchObject(scope);
-  const stableSessionId = session.id;
-  for (let step = 0; step < 16; step++) {
-    if (
-      snapshot(["repertoire_training_srs"]).repertoire_training_srs.count > 0 ||
-      session.finished
-    )
-      break;
-    const identity = `${session.step}:${session.feedback}:${session.prompt?.position_key}`;
-    if (session.feedback === "awaiting" || session.feedback === "retry") {
-      const prepared = flatten((await load(studyId)).chapters[0].root).find(
-        (node) =>
-          node.position_key === session.prompt.position_key &&
-          node.children.length,
-      );
-      expect(prepared).toBeTruthy();
-      await play(prepared.children[0].uci, ".training-board cg-board", "white");
-    } else {
-      const forward = training.getByRole("button", {
-        name: "Дальше",
-        exact: true,
-      });
-      if (await forward.count())
-        await forward.click({ timeout: 1000 }).catch(() => {});
-    }
-    await expect
-      .poll(async () => {
-        const value = await trainingView();
-        return `${value.step}:${value.feedback}:${value.prompt?.position_key}`;
-      })
-      .not.toBe(identity);
-    session = await trainingView();
-  }
-  expect(session.id).toBe(stableSessionId);
-  expect(
-    snapshot(["repertoire_training_srs"]).repertoire_training_srs.count,
-  ).toBeGreaterThan(0);
+  await expect(
+    page.locator(".study-actions").getByRole("button", {
+      name: /^(Повторить|Расчёт)$/,
+    }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".study-actions")).toHaveCount(0);
   await nav("Репертуар");
   await expect(
     page.getByRole("main", { name: "Репертуар", exact: true }),
   ).toBeVisible();
-  const history = snapshot([
-    "repertoire_training_srs",
-    "repertoire_training_reviews",
-  ]);
   await page
     .getByRole("button", { name: "Отсоединить План после Nf6", exact: true })
     .click();
@@ -644,9 +605,8 @@ try {
     )
     .toBe(false);
   await nav("Знания");
-  await page.getByRole("button", { name: "Библиотека", exact: true }).click();
   await page
-    .locator(".knowledge-studio .results button")
+    .locator(".knowledge-studio .open-book")
     .filter({ hasText: "План после Nf6" })
     .click();
   await actions();
@@ -661,9 +621,9 @@ try {
       async () => (await load(studyId)).metadata.repertoire_attachment.active,
     )
     .toBe(true);
-  expect(snapshot(Object.keys(history))).toEqual(history);
+  expect((await load(studyId)).chapters).toEqual(branch.document.chapters);
   checks.push(
-    "Knowledge retains one canonical study ID while gaining repertoire role; direct chapter training creates real FSRS history, retained through detach/reattach",
+    "Knowledge retains one canonical study ID and chapters through repertoire detach/reattach, without training actions",
   );
 
   await actions();
@@ -795,6 +755,7 @@ try {
     ).shapes,
   ).toHaveLength(2);
   expect(snapshot(Object.keys(facts))).toEqual(facts);
+  expect(snapshot(Object.keys(history))).toEqual(history);
   expect(errors).toEqual([]);
   checks.push(
     "Graph Party action opens the editable review workspace; all factual game/payload/membership rows remain byte-identical",

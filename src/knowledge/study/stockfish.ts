@@ -1,36 +1,46 @@
 import type { DrawShape } from "@lichess-org/chessground/draw";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { castlingSide, Chess } from "chessops/chess";
 import { parseFen } from "chessops/fen";
 import type { NormalMove } from "chessops/types";
 import { kingCastlesTo, makeSquare, parseUci } from "chessops/util";
 import type { IndexedVariation } from "../navigation";
 import type { VariationNode } from "../types";
-import script from "stockfish/src/stockfish-18-asm.js?url";
+import type { Evaluation as EngineEvaluation } from "../../statistics/api";
 import { annotation } from "./material";
 import { advantage } from "./analysisLine";
 
 export type Evaluation = { score: string; depth: number; move?: NormalMove };
-function parseInfo(message: string, node: VariationNode) {
-  const match = message.match(/^info depth (\d+).*?score (cp|mate) (-?\d+)/);
-  if (!match || /bound\b/.test(message)) return;
-  const [, depth, type, value] = match;
-  const pos = Chess.fromSetup(parseFen(node.fen).unwrap()).unwrap();
-  const sign = pos.turn === "white" ? 1 : -1;
-  const score =
-    type === "cp"
-      ? ((sign * Number(value)) / 100).toFixed(2)
-      : value === "0"
-        ? sign === 1
+export function studyEvaluation(
+  node: VariationNode,
+  {
+    cp,
+    mate,
+    terminal_outcome,
+    pv,
+    depth,
+  }: Pick<
+    EngineEvaluation,
+    "cp" | "mate" | "terminal_outcome" | "pv" | "depth"
+  >,
+): Evaluation {
+  // The shared UCI parser already returns scores from White's perspective.
+  if (terminal_outcome) {
+    const score =
+      terminal_outcome === "white"
+        ? "#0"
+        : terminal_outcome === "black"
           ? "#-0"
-          : "#0"
-        : `#${sign * Number(value)}`;
-  const first = parseUci(message.match(/\bpv\s+(\S+)/)?.[1] ?? "");
+          : "0.00";
+    return { depth, score };
+  }
+  if (mate === null && cp === null) throw Error("Нет оценки позиции");
+  const pos = Chess.fromSetup(parseFen(node.fen).unwrap()).unwrap();
+  const score = mate === null ? (cp! / 100).toFixed(2) : `#${mate}`;
+  const first = parseUci(pv[0] ?? "");
   const move =
     first && "from" in first && pos.isLegal(first) ? first : undefined;
-  return {
-    rank: Number(message.match(/ multipv (\d+)/)?.[1] ?? 1),
-    value: { depth: Number(depth), score, move },
-  };
+  return { depth, score, move };
 }
 
 // Lichess analysis: ui/analyse/src/autoShape.ts and
@@ -82,102 +92,72 @@ export function writeEvaluation(node: VariationNode, result: Evaluation) {
     node.comments.push(`[%eval ${result.score},${result.depth}]`);
 }
 
-// Keep a ready engine for the next move in this chapter. An interrupted search
-// must terminate, as the single-threaded engine cannot handle "stop" while busy.
-export function createEngine() {
-  let worker: Worker | undefined;
-  function dispose() {
-    worker?.terminate();
-    worker = undefined;
+type Progress = {
+  index: number;
+  values: EngineEvaluation[];
+  finished: boolean;
+};
+
+export function analyzeStudy(
+  initialFen: string,
+  positions: IndexedVariation[],
+  depth: number,
+  lines: number,
+  preview: boolean,
+  accept: (
+    node: VariationNode,
+    values: Evaluation[],
+    completed: number,
+  ) => void,
+  failed: (reason: unknown) => void,
+) {
+  let closed = false;
+  let requestId: string;
+  function stop() {
+    if (closed) return;
+    closed = true;
+    void invoke("study_cancel_analysis", { requestId }).catch(() => {});
   }
-  function analyze(
-    initialFen: string,
-    positions: IndexedVariation[],
-    depth: number,
-    lines: number,
-    accept: (
-      node: VariationNode,
-      values: Evaluation[],
-      completed: number,
-    ) => void,
-    failed: () => void,
-    preview?: (values: Evaluation[]) => void,
-  ) {
-    let closed = false;
-    let timeout: number;
-    function stop() {
+  function error(reason: unknown) {
+    if (closed) return;
+    stop();
+    failed(reason);
+  }
+  // Bound IPC size for large chapters. Each batch shares one native process.
+  function batch(offset: number) {
+    const slice = positions.slice(offset, offset + 128);
+    requestId = crypto.randomUUID();
+    const progress = new Channel<Progress>();
+    progress.onmessage = ({ index, values, finished }) => {
       if (closed) return;
-      closed = true;
-      clearTimeout(timeout);
-      dispose();
-    }
-    function error(reason?: unknown) {
-      if (closed) return;
-      console.error(
-        "Stockfish",
-        reason instanceof ErrorEvent
-          ? `${reason.message} (${reason.lineno}:${reason.colno})`
-          : String(reason),
-      );
-      stop();
-      failed();
-    }
-    async function run() {
-      if (closed) return;
-      const fresh = !worker;
-      const fish = (worker ??= new Worker(script));
-      let i = 0;
-      let values: Evaluation[] = [];
-      function search() {
-        clearTimeout(timeout);
-        timeout = window.setTimeout(error, 120000);
-        values = [];
-        const path = positions[i].pathUci;
-        // Use the same search context as an independent analysis of this position.
-        fish.postMessage("ucinewgame");
-        fish.postMessage(
-          `position fen ${initialFen}${path.length ? " moves " + path.join(" ") : ""}`,
+      try {
+        const { node } = slice[index];
+        const count = offset + index + 1;
+        accept(
+          node,
+          values.map((value) => studyEvaluation(node, value)),
+          count,
         );
-        fish.postMessage(`go depth ${depth}`);
-      }
-      function configure() {
-        // The shared document uses standard UCI (e1g1, not e1h1).
-        fish.postMessage(`setoption name MultiPV value ${lines}`);
-        fish.postMessage("isready");
-      }
-      fish.onerror = error;
-      fish.onmessage = ({ data }: { data: string }) => {
-        if (closed) return;
-        try {
-          if (data === "uciok") configure();
-          else if (data === "readyok") search();
-          else if (data.startsWith("info depth ")) {
-            const parsed = parseInfo(data, positions[i].node);
-            if (parsed) {
-              values[parsed.rank - 1] = parsed.value;
-              if (parsed.rank === lines && values[0]) preview?.([...values]);
-            }
-          } else if (data.startsWith("bestmove")) {
-            if (!values[0]) return error();
-            accept(positions[i].node, values, i + 1);
-            i++;
-            if (i === positions.length) {
-              clearTimeout(timeout);
-              closed = true;
-              fish.onmessage = null;
-              fish.onerror = dispose;
-            } else search();
-          }
-        } catch (reason) {
-          error(reason);
+        if (finished && index + 1 === slice.length) {
+          if (count === positions.length) closed = true;
+          else batch(count);
         }
-      };
-      timeout = window.setTimeout(error, 15000);
-      if (fresh) fish.postMessage("uci");
-      else configure();
-    }
-    void run().catch(error);
-    return stop;
+      } catch (reason) {
+        error(reason);
+      }
+    };
+    void invoke("study_analyze", {
+      requestId,
+      request: {
+        initial_fen: initialFen,
+        paths: slice.map((v) => v.pathUci),
+        depth,
+        lines,
+        preview,
+      },
+      progress,
+    }).catch(error);
   }
-  return { analyze, dispose };
+  batch(0);
+  return stop;
 }

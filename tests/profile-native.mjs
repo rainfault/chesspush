@@ -11,7 +11,7 @@ const data = process.env.CHESSPUSH_TEST_DATA,
   endpoint = process.env.CHESSPUSH_TEST_CDP;
 if (!data || !endpoint || !resolve(data).startsWith(resolve(".qa") + sep))
   throw Error("Use the isolated native runner with a profile inside .qa");
-const artifacts = resolve(process.env.CHESSPUSH_TRAINING_ARTIFACTS);
+const artifacts = resolve(process.env.CHESSPUSH_TEST_ARTIFACTS);
 const ownerFile = join(dirname(data), `.${basename(data)}.profile-owner.json`);
 const executable =
   process.env.CHESSPUSH_TEST_EXECUTABLE ??
@@ -138,28 +138,44 @@ try {
       pgn: "1. e4 {Сохранённый план. [%cal Ge2e4]} e5 (1... c5) *",
     },
   });
-  // The retired 1.4 UI cannot create attempts. Seed the old rows only in this
-  // disposable DB and verify that the profile archive restores them verbatim.
+  // Only this disposable DB is seeded with data from the retired trainers.
+  const legacyRows = await readFile(
+    "src-tauri/tests/fixtures/legacy_training.sql",
+    "utf8",
+  );
   function legacyHistory(attempt, grade) {
     const db = new DatabaseSync(join(data, "chesspush.sqlite3"), {
       readOnly: !attempt,
     });
     try {
+      db.exec("PRAGMA busy_timeout=5000");
+      if (attempt === "before") db.exec(legacyRows);
+      if (attempt === "after")
+        db.exec(
+          "UPDATE practice_items SET saved=0; UPDATE repertoire_training_srs SET repetitions=42",
+        );
       if (attempt)
         db.prepare(
           "INSERT INTO knowledge_card_reviews(attempt_id,document_id,revision,grade,reviewed_at_ms) VALUES(?,?,?,?,?)",
         ).run(attempt, document.id, document.revision, grade, Date.now());
-      return db
+      const cards = db
         .prepare(
           "SELECT attempt_id,revision,grade,reviewed_at_ms FROM knowledge_card_reviews WHERE document_id=? ORDER BY id",
         )
         .all(document.id);
+      const exercises = db.prepare("SELECT * FROM practice_items").all();
+      const schedule = db
+        .prepare("SELECT * FROM repertoire_training_srs")
+        .all();
+      return { cards, exercises, schedule };
     } finally {
       db.close();
     }
   }
   const history = legacyHistory("before", 1);
-  expect(history).toHaveLength(1);
+  expect(history.cards).toHaveLength(1);
+  expect(history.exercises).toHaveLength(1);
+  expect(history.schedule).toHaveLength(1);
   await page.evaluate(
     ({ id }) => {
       localStorage.setItem("chesspush.repertoire.side", "white");
@@ -196,6 +212,9 @@ try {
   await expect(stat(unsafeDestination)).rejects.toThrow();
   const summary = await native("profile_restore_preview", { path: archive });
   expect(summary.counts.knowledge).toBe(1);
+  expect(summary.counts.sessions).toBe(1);
+  expect(summary.counts.reviews).toBe(1);
+  await expect(page.getByText(/^(Повторения|Учебные сессии)$/)).toHaveCount(0);
   expect(summary.credentials_included).toBe(false);
   checks.push(
     "Native backup button writes a verified single-file profile with real shared-tree knowledge",
@@ -204,7 +223,10 @@ try {
     path: join(artifacts, "profile-backup-settings.png"),
     fullPage: true,
   });
-  expect(legacyHistory("after", 2)).toHaveLength(2);
+  const changed = legacyHistory("after", 2);
+  expect(changed.cards).toHaveLength(2);
+  expect(changed.exercises).not.toEqual(history.exercises);
+  expect(changed.schedule).not.toEqual(history.schedule);
   await native("knowledge_apply", {
     documentId: document.id,
     expectedRevision: document.revision,
@@ -320,6 +342,9 @@ try {
   expect(loaded.revision).toBe(document.revision);
   expect(loaded.chapters).toEqual(document.chapters);
   expect(legacyHistory()).toEqual(history);
+  checks.push(
+    "Legacy exercises, schedules and card history survive a real restore",
+  );
   expect(loaded.metadata.tags ?? []).toEqual([]);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-board", "maple.jpg");

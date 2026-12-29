@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../api";
+import { useEngineProfile } from "../statistics/EngineProfile";
 import type { KnowledgeDocument } from "../knowledge/types";
 import {
   cancelReviewEvaluation,
@@ -136,10 +137,11 @@ export function useReview(review: OpenReview) {
 }
 
 export function useComparison(enabled: boolean, doc: KnowledgeDocument) {
+  const { identity } = useEngineProfile();
   const [attempt, retry] = useState(0),
     [paused, pause] = useState(false);
   const [scores, set] = useState<Scores>({}),
-    [name, identify] = useState("Stockfish");
+    [name, identify] = useState(identity?.name ?? "Stockfish");
   const [progress, update] = useState(""),
     [failure, fail] = useState("");
   useEffect(() => {
@@ -151,6 +153,7 @@ export function useComparison(enabled: boolean, doc: KnowledgeDocument) {
     if (paused) return;
     let active = true;
     const id = crypto.randomUUID();
+    identify(identity?.name ?? "Stockfish");
     fail("");
     update("Запуск…");
     set({});
@@ -181,7 +184,7 @@ export function useComparison(enabled: boolean, doc: KnowledgeDocument) {
       }
     };
     // Comments, tags and conclusions don't change the engine's search context.
-  }, [enabled, doc.id, paused, attempt]);
+  }, [enabled, doc.id, paused, attempt, identity?.profile_id]);
   return {
     scores,
     name,

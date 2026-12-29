@@ -32,16 +32,6 @@ import {
 import { PgnHeaders } from "./Details";
 import { Action, Glyph, Modal } from "./ui";
 
-function figurine(san: string) {
-  if (!/^[KQRBN]/.test(san)) return san;
-  return (
-    <>
-      <i aria-hidden className={"fig fig-" + san[0]} />
-      {san.slice(1)}
-    </>
-  );
-}
-
 function Thumbnail({
   ch,
   open,
@@ -481,7 +471,6 @@ export function Study({
           set={set}
           branches={branches}
           comments={comments}
-          renderSan={figurine}
           scores={analysis}
         />
         {hasResult && (

@@ -6,7 +6,7 @@ import { resolve, join, sep } from "node:path";
 const expect = baseExpect.configure({ timeout: 12000 });
 const profile = process.env.CHESSPUSH_TEST_DATA,
   endpoint = process.env.CHESSPUSH_TEST_CDP,
-  artifacts = process.env.CHESSPUSH_TRAINING_ARTIFACTS;
+  artifacts = process.env.CHESSPUSH_TEST_ARTIFACTS;
 if (!profile || !endpoint || !resolve(profile).startsWith(resolve(".qa") + sep))
   throw Error("Use the isolated native runner");
 const engine = resolve(

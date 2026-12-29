@@ -3,6 +3,12 @@ use super::*;
 use std::collections::BTreeSet;
 
 #[derive(Serialize)]
+struct ChapterPreview {
+    id: String,
+    title: String,
+}
+
+#[derive(Serialize)]
 pub struct Entry {
     id: String,
     title: String,
@@ -10,6 +16,9 @@ pub struct Entry {
     category: String,
     tags: Vec<String>,
     related: BTreeSet<String>,
+    chapter_count: usize,
+    preview_chapters: Vec<ChapterPreview>,
+    excerpt: String,
 }
 
 #[derive(Serialize)]
@@ -44,19 +53,48 @@ pub fn library(conn: &Connection) -> Result<Library, AppError> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let mut entries = vec![];
-    // Read only the header and counts. A catalogue refresh must not reconstruct
-    // the entire variation tree of every game after each annotation.
+    // Keep the catalogue bounded per study. The card links to chapter IDs;
+    // loading a variation tree is only necessary when opening the study.
     let mut q = tx.prepare(
         "SELECT json_extract(data_json,'$.header'),json_array_length(data_json,'$.chapters'),
-          coalesce(json_array_length(data_json,'$.chapters[0].nodes'),0)
-         FROM knowledge_documents WHERE kind='study' ORDER BY updated_at_ms DESC,id",
+          coalesce(json_array_length(data_json,'$.chapters[0].nodes'),0),
+          json_extract(data_json,'$.chapters[0].header.id'),
+          json_extract(data_json,'$.chapters[0].header.title'),
+          json_extract(data_json,'$.chapters[1].header.id'),
+          json_extract(data_json,'$.chapters[1].header.title'),
+          json_extract(data_json,'$.chapters[2].header.id'),
+          json_extract(data_json,'$.chapters[2].header.title')
+         FROM knowledge_documents WHERE kind='study' ORDER BY created_at_ms DESC,id",
     )?;
     let mut rows = q.query([])?;
     while let Some(row) = rows.next()? {
         let doc: KnowledgeDocument =
             serde_json::from_str(row.get_ref(0)?.as_str().map_err(error)?)?;
         let chapters: usize = row.get(1)?;
+        let mut preview_chapters = Vec::new();
+        for i in 0..chapters.min(3) {
+            preview_chapters.push(ChapterPreview {
+                id: row.get(3 + 2 * i)?,
+                title: row.get(4 + 2 * i)?,
+            });
+        }
+        let mut excerpt = String::new();
+        if chapters == 0 {
+            let text = doc
+                .metadata
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let mut chars = text.trim().split("\n\n").next().unwrap_or("").chars();
+            excerpt.extend(chars.by_ref().take(240));
+            if chars.next().is_some() {
+                excerpt.push('…');
+            }
+        }
         entries.push(Entry {
+            chapter_count: chapters,
+            preview_chapters,
+            excerpt,
             related: related(&tx, &doc.id)?,
             tags: document_tags(&doc),
             category: category(&doc, chapters, row.get(2)?).into(),
@@ -435,9 +473,48 @@ mod tests {
             assert_eq!(load(&db, &doc.id, None).unwrap(), *doc);
             let entry = catalog.entries.iter().find(|e| e.id == doc.id).unwrap();
             assert_eq!(entry.category, kind);
+            assert_eq!(entry.chapter_count, 1);
+            assert_eq!(entry.preview_chapters[0].id, doc.chapters[0].id);
+            assert_eq!(entry.preview_chapters[0].title, doc.chapters[0].title);
+            assert!(entry.excerpt.is_empty());
             assert!(entry.related.is_empty());
         }
         assert_eq!(search(&db, "открытая g1f3").unwrap(), [old[1].id.clone()]);
+    }
+
+    #[test]
+    fn library_previews_keep_order_and_limit_chapters_and_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::storage::open(&dir.path().join("library.sqlite")).unwrap();
+        let mut draft = text("План");
+        draft.text = format!("{}\n\nВторой абзац", "ш".repeat(250));
+        let note = save(&db, draft).unwrap();
+        let study = import(
+            &db,
+            ImportRequest {
+                title: "Варианты".into(),
+                kind: "study".into(),
+                side: "both".into(),
+                pgn: (1..=4)
+                    .map(|i| format!("[Event \"Глава {i}\"]\n\n1.e4 *\n\n"))
+                    .collect(),
+                document_id: None,
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let entries = library(&db).unwrap().entries;
+        let entry = entries.iter().find(|e| e.id == study.id).unwrap();
+        assert_eq!(entry.chapter_count, 4);
+        assert_eq!(entry.preview_chapters.len(), 3);
+        for (preview, chapter) in entry.preview_chapters.iter().zip(&study.chapters) {
+            assert_eq!(preview.id, chapter.id);
+            assert_eq!(preview.title, chapter.title);
+        }
+        let entry = entries.iter().find(|e| e.id == note.id).unwrap();
+        assert_eq!(entry.excerpt, format!("{}…", "ш".repeat(240)));
+        assert!(entry.preview_chapters.is_empty());
+        assert_eq!(search(&db, "второй абзац").unwrap(), [note.id]);
     }
 
     #[test]

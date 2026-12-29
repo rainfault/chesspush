@@ -3,12 +3,10 @@ import { isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { errorMessage } from "../api";
-import { sourceFor, type Target } from "../practice/api";
 import {
   KnowledgeRepertoireActions,
   type SourceGameTarget,
 } from "./KnowledgeRepertoireActions";
-import type { RepertoireTarget } from "./Repertoire";
 import {
   deleteKnowledge,
   exportKnowledgeFile,
@@ -21,7 +19,7 @@ import type {
   KnowledgeLink,
 } from "./types";
 import { library, loadStudy, saveStudy } from "./study/api";
-import type { Entry, Note } from "./study/material";
+import type { Entry, LibraryEntry, Note } from "./study/material";
 import { Active, type Position } from "./study/Board";
 import { clearRecovery, writeRecovery } from "./study/recovery";
 import { Studio } from "./study/Studio";
@@ -39,17 +37,15 @@ export interface KnowledgeTarget {
   requestId?: number;
 }
 interface Props {
-  onPractice?: (target: Target) => void;
   active: boolean;
   initialTarget?: KnowledgeTarget;
   onOpenGraph: (position: DocumentPosition) => void;
-  onOpenRepertoire?: (target: RepertoireTarget) => void;
   onOpenSourceGame?: (target: SourceGameTarget) => void;
 }
 
 export function Knowledge(props: Props) {
   const { active } = props;
-  const [entries, store] = useState<Entry[]>([]);
+  const [entries, store] = useState<LibraryEntry[]>([]);
   const [colors, palette] = useState<Colors>(new Map());
   const [item, select] = useState<Note | null>(null);
   const [busy, wait] = useState(false);
@@ -66,7 +62,7 @@ export function Knowledge(props: Props) {
   const timer = useRef<number | undefined>(undefined);
   const [closing, setClosing] = useState(false);
 
-  async function refresh(id?: string) {
+  async function refresh(id: string | null = selected.current?.id ?? null) {
     if (!isTauri()) {
       loaded(true);
       return;
@@ -75,8 +71,7 @@ export function Knowledge(props: Props) {
     const { entries, colors } = await library();
     if (request !== sequence.current) return;
     const current = selected.current;
-    const entry =
-      entries.find((n) => n.id === (id ?? current?.id)) ?? entries[0];
+    const entry = entries.find((n) => n.id === id);
     const next = !entry
       ? null
       : current?.id === entry.id &&
@@ -117,7 +112,12 @@ export function Knowledge(props: Props) {
         void refresh().catch((e) => warn(errorMessage(e)));
     };
     void flush()
-      .then(() => refresh())
+      .then(() => {
+        if (!disposed)
+          return refresh(
+            props.initialTarget?.mode === "list" ? null : undefined,
+          );
+      })
       .then(() => {
         if (!disposed) setTarget(props.initialTarget);
       })
@@ -310,9 +310,7 @@ function Actions({
   refresh,
   importFiles,
   onOpenGraph,
-  onPractice,
   onOpenSourceGame,
-  onOpenRepertoire,
 }: Props & {
   item: Note;
   controls: ReactNode;
@@ -380,21 +378,6 @@ function Actions({
               >
                 Показать в графе
               </button>
-              {onPractice && (
-                <button
-                  disabled={busy || !navigation}
-                  onClick={() => {
-                    close();
-                    onPractice({
-                      exercises: [
-                        { source: sourceFor(navigation!), mode: "calculation" },
-                      ],
-                    });
-                  }}
-                >
-                  Расчёт
-                </button>
-              )}
               <KnowledgeRepertoireActions
                 actions={{
                   document: item,
@@ -408,7 +391,6 @@ function Actions({
                       if (updated) await refresh();
                     }),
                 }}
-                onOpenRepertoire={onOpenRepertoire}
                 onOpenSourceGame={onOpenSourceGame}
               />
               <button

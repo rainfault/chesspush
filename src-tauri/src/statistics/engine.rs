@@ -151,6 +151,15 @@ pub fn configuration(conn: &Connection) -> Result<EngineConfig, AppError> {
         .unwrap_or_default())
 }
 
+pub fn saved_identity(conn: &Connection) -> Result<Option<EngineIdentity>, AppError> {
+    let raw: Option<String> = conn.query_row(
+        "SELECT identity_json FROM statistics_engine_state WHERE id=1",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+
 /// Bounded interactive analysis of an already validated review route. The
 /// cache uses the same full initial-position/history identity as game analysis,
 /// with its actual interactive search budget in a distinct profile fingerprint.
@@ -167,12 +176,12 @@ pub fn evaluate_context(
     if history.len() > 512 || initial.contains(['\r', '\n']) || fen.contains(['\r', '\n']) {
         return Err(error("Некорректный контекст разбора"));
     }
-    let mut search = InteractiveSearch::new(conn, false)?;
+    let mut search = InteractiveSearch::configured(conn, false)?;
     let evaluation = search.evaluate(conn, initial, history, fen, None, cancel)?;
     Ok((evaluation, search.identity))
 }
 
-/// Reuse a single verified, bounded UCI process across a calculation attempt.
+/// Reuse a single verified, bounded UCI process across the reviewed positions.
 /// Each node still has its own full-history, searchmove-aware cache identity.
 pub(crate) struct InteractiveSearch {
     pub identity: EngineIdentity,
@@ -182,24 +191,23 @@ pub(crate) struct InteractiveSearch {
     movetime: u64,
 }
 impl InteractiveSearch {
-    pub(crate) fn new(conn: &Connection, practice: bool) -> Result<Self, AppError> {
-        Self::configured(conn, practice, false)
-    }
     /// The whole-game review uses the normal analysis budget and observation
     /// identity, so completed statistics searches can be reused verbatim.
     pub(crate) fn for_review(conn: &Connection) -> Result<Self, AppError> {
-        Self::configured(conn, false, true)
+        Self::configured(conn, true)
     }
-    fn configured(conn: &Connection, practice: bool, whole_game: bool) -> Result<Self, AppError> {
-        let config = configuration(conn)?;
-        let raw: Option<String> = conn.query_row(
-            "SELECT identity_json FROM statistics_engine_state WHERE id=1",
+    fn configured(conn: &Connection, whole_game: bool) -> Result<Self, AppError> {
+        // Read both halves of a saved profile in one SQLite snapshot.
+        let (config, raw): (Option<String>, Option<String>) = conn.query_row(
+            "SELECT config_json,identity_json FROM statistics_engine_state WHERE id=1",
             [],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let mut identity: EngineIdentity = serde_json::from_str(
-            &raw.ok_or_else(|| error("Настройте Stockfish в разделе «Движок»"))?,
-        )?;
+        let (Some(config), Some(raw)) = (config, raw) else {
+            return Err(error("Выберите Stockfish в «Настройки → Движок»"));
+        };
+        let config: EngineConfig = serde_json::from_str(&config)?;
+        let mut identity: EngineIdentity = serde_json::from_str(&raw)?;
         let path = Path::new(&config.path);
         if !path.is_absolute() || !path.is_file() || hash_file(path)? != identity.binary_hash {
             return Err(error(
@@ -227,15 +235,11 @@ impl InteractiveSearch {
                 movetime,
             });
         }
-        let nodes = nodes.min(if practice { 350_000 } else { 20_000_000 });
-        let movetime = movetime.min(if practice { 1000 } else { 5_000 });
+        let nodes = nodes.min(20_000_000);
+        let movetime = movetime.min(5_000);
         identity.profile_id = digest(&serde_json::to_vec(&(
             &identity.profile_id,
-            if practice {
-                "practice-v1"
-            } else {
-                "review-live-v1"
-            },
+            "review-live-v1",
             nodes,
             movetime,
         ))?);
@@ -247,6 +251,21 @@ impl InteractiveSearch {
             movetime,
         })
     }
+    fn process(&mut self) -> Result<&mut UciProcess, AppError> {
+        if self.process.is_none() {
+            let mut engine = UciProcess::start(Path::new(&self.path))?;
+            let (name, _, available) = engine.handshake()?;
+            if name != self.identity.name || !available.contains_key("UCI_ShowWDL") {
+                return Err(error(
+                    "Конфигурация Stockfish не соответствует сохранённому профилю",
+                ));
+            }
+            engine.configure(&self.identity.options)?;
+            self.process = Some(engine);
+        }
+        Ok(self.process.as_mut().expect("started above"))
+    }
+
     pub(crate) fn evaluate(
         &mut self,
         conn: &Connection,
@@ -296,25 +315,15 @@ impl InteractiveSearch {
             if cancel() {
                 return Err(AppError::new("cancelled", "Анализ отменён"));
             }
-            if self.process.is_none() {
-                let mut engine = UciProcess::start(Path::new(&self.path))?;
-                let (name, _, available) = engine.handshake()?;
-                if name != identity.name || !available.contains_key("UCI_ShowWDL") {
-                    return Err(error(
-                        "Конфигурация Stockfish не соответствует сохранённому профилю",
-                    ));
-                }
-                engine.configure(&identity.options)?;
-                self.process = Some(engine);
-            }
-            self.process.as_mut().expect("started above").search(
+            let (nodes, movetime) = (self.nodes, self.movetime);
+            self.process()?.search(
                 initial,
                 history,
                 pov,
                 history.len() as u32,
                 restriction,
-                self.nodes,
-                self.movetime,
+                nodes,
+                movetime,
                 &mut cancel,
             )?
         };
@@ -327,6 +336,122 @@ impl InteractiveSearch {
         Ok(evaluation)
     }
 }
+/// A study may contain edits that have not yet reached SQLite. Replay each
+/// requested route from the chapter root, including the repetition history.
+#[derive(Deserialize)]
+pub struct StudyAnalysis {
+    pub initial_fen: String,
+    pub paths: Vec<Vec<String>>,
+    pub depth: u32,
+    pub lines: usize,
+    pub preview: bool,
+}
+
+#[derive(Serialize)]
+pub struct StudyProgress {
+    pub index: usize,
+    pub values: Vec<PositionEvaluation>,
+    pub finished: bool,
+}
+
+impl StudyAnalysis {
+    pub fn run(
+        &self,
+        conn: &Connection,
+        mut cancel: impl FnMut() -> bool,
+        mut report: impl FnMut(StudyProgress) -> Result<(), AppError>,
+    ) -> Result<(), AppError> {
+        if !(1..=128).contains(&self.paths.len())
+            || !(1..=3).contains(&self.lines)
+            || !(6..=14).contains(&self.depth)
+            || self.initial_fen.len() > 256
+            || self.initial_fen.contains(['\r', '\n'])
+            || self
+                .paths
+                .iter()
+                .any(|path| path.len() > 512 || path.iter().any(|m| !valid_uci_move(m)))
+        {
+            return Err(error("Некорректные параметры анализа главы"));
+        }
+        // Use the configured limits and options, but keep depth-limited MultiPV
+        // results out of the single-PV game analysis cache.
+        let mut search = InteractiveSearch::for_review(conn)?;
+        search
+            .identity
+            .options
+            .insert("MultiPV".into(), self.lines.to_string());
+        let (nodes, movetime) = (search.nodes, search.movetime);
+        for (index, history) in self.paths.iter().enumerate() {
+            if cancel() {
+                return Err(interrupted());
+            }
+            let position = chess::line_position_from(&self.initial_fen, history).map_err(error)?;
+            let pov = if position.fen.split_whitespace().nth(1) == Some("b") {
+                "black"
+            } else {
+                "white"
+            };
+            let mut values = Vec::new();
+            if let Some(outcome) = chess::terminal_outcome(&position.fen) {
+                values.push(PositionEvaluation {
+                    ply: position.ply,
+                    root_pov: pov.into(),
+                    score_kind: "terminal".into(),
+                    terminal_outcome: Some(outcome),
+                    stop_reason: "terminal_rules".into(),
+                    complete: true,
+                    ..Default::default()
+                });
+            } else {
+                let engine = search.process()?;
+                let deadline = engine.begin_search(
+                    &self.initial_fen,
+                    history,
+                    None,
+                    nodes,
+                    movetime,
+                    Some(self.depth),
+                )?;
+                let expected = self.lines.min(position.legal_moves as usize);
+                loop {
+                    let line = engine.search_line(deadline, &mut cancel)?;
+                    if line.starts_with("bestmove ") {
+                        break;
+                    }
+                    let Some((rank, eval)) = parse_variation(&line, pov, position.ply) else {
+                        continue;
+                    };
+                    if !eval.complete || eval.pv.is_empty() || !(1..=expected).contains(&rank) {
+                        continue;
+                    }
+                    if rank == 1 {
+                        values.clear();
+                    } else if rank != values.len() + 1 || values[0].depth != eval.depth {
+                        continue;
+                    }
+                    values.push(eval);
+                    if self.preview && values.len() == expected {
+                        report(StudyProgress {
+                            index,
+                            values: values.clone(),
+                            finished: false,
+                        })?;
+                    }
+                }
+            }
+            if values.is_empty() {
+                return Err(error("Stockfish не вернул точную оценку позиции"));
+            }
+            report(StudyProgress {
+                index,
+                values,
+                finished: true,
+            })?;
+        }
+        Ok(())
+    }
+}
+
 pub fn validate_config(config: &EngineConfig) -> Result<EngineIdentity, AppError> {
     config.budgets()?;
     let path = Path::new(&config.path);
@@ -496,13 +621,7 @@ pub fn enqueue_force(conn: &Connection, game_ids: &[String]) -> Result<usize, Ap
 }
 fn enqueue_inner(conn: &Connection, game_ids: &[String], manual: bool) -> Result<usize, AppError> {
     let config = configuration(conn)?;
-    let raw: Option<String> = conn.query_row(
-        "SELECT identity_json FROM statistics_engine_state WHERE id=1",
-        [],
-        |r| r.get(0),
-    )?;
-    let identity: EngineIdentity =
-        serde_json::from_str(&raw.ok_or_else(|| error("Сначала настройте Stockfish"))?)?;
+    let identity = saved_identity(conn)?.ok_or_else(|| error("Сначала настройте Stockfish"))?;
     let mut added = 0;
     for id in game_ids {
         let game = store::game(conn, id)?.ok_or_else(|| error("Партия не найдена"))?;
@@ -1133,18 +1252,15 @@ impl UciProcess {
         self.send("isready")?;
         self.until("readyok", HANDSHAKE_TIMEOUT)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn search(
+    fn begin_search(
         &mut self,
         initial: &str,
         history: &[String],
-        pov: &str,
-        ply: u32,
         searchmove: Option<&str>,
         nodes: u64,
         movetime: u64,
-        mut cancel: impl FnMut() -> bool,
-    ) -> Result<(PositionEvaluation, String), AppError> {
+        depth: Option<u32>,
+    ) -> Result<Instant, AppError> {
         if initial.contains(['\n', '\r'])
             || history.iter().any(|m| !valid_uci_move(m))
             || searchmove.is_some_and(|m| !valid_uci_move(m))
@@ -1165,22 +1281,46 @@ impl UciProcess {
         let restriction = searchmove
             .map(|m| format!(" searchmoves {m}"))
             .unwrap_or_default();
+        let depth = depth.map(|d| format!(" depth {d}")).unwrap_or_default();
         self.send(&format!(
-            "go nodes {nodes} movetime {movetime}{restriction}"
+            "go nodes {nodes} movetime {movetime}{depth}{restriction}"
         ))?;
-        let deadline = Instant::now() + Duration::from_millis(movetime + 10_000);
-        let mut last = None;
-        let mut exact_by_move = BTreeMap::<String, PositionEvaluation>::new();
-        let mut raw = String::new();
+        Ok(Instant::now() + Duration::from_millis(movetime + 10_000))
+    }
+    fn search_line(
+        &mut self,
+        deadline: Instant,
+        cancel: &mut impl FnMut() -> bool,
+    ) -> Result<String, AppError> {
         loop {
             if cancel() {
                 let _ = self.send("stop");
                 let _ = self.until_bestmove(Duration::from_millis(700));
                 return Err(interrupted());
             }
-            let Some(line) = self.line(deadline)? else {
-                continue;
-            };
+            if let Some(line) = self.line(deadline)? {
+                return Ok(line);
+            }
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn search(
+        &mut self,
+        initial: &str,
+        history: &[String],
+        pov: &str,
+        ply: u32,
+        searchmove: Option<&str>,
+        nodes: u64,
+        movetime: u64,
+        mut cancel: impl FnMut() -> bool,
+    ) -> Result<(PositionEvaluation, String), AppError> {
+        let deadline = self.begin_search(initial, history, searchmove, nodes, movetime, None)?;
+        let mut last = None;
+        let mut exact_by_move = BTreeMap::<String, PositionEvaluation>::new();
+        let mut raw = String::new();
+        loop {
+            let line = self.search_line(deadline, &mut cancel)?;
             if line.starts_with("info ") {
                 if raw.len() + line.len() < 262144 {
                     raw.push_str(&line);
@@ -1259,6 +1399,10 @@ fn valid_uci_move(value: &str) -> bool {
         && (b.len() == 4 || b"nbrq".contains(&b[4]))
 }
 fn parse_info(line: &str, pov: &str, ply: u32) -> Option<PositionEvaluation> {
+    let (rank, eval) = parse_variation(line, pov, ply)?;
+    (rank == 1).then_some(eval)
+}
+fn parse_variation(line: &str, pov: &str, ply: u32) -> Option<(usize, PositionEvaluation)> {
     let tokens: Vec<_> = line.split_whitespace().collect();
     let value = |name: &str| {
         tokens
@@ -1267,9 +1411,7 @@ fn parse_info(line: &str, pov: &str, ply: u32) -> Option<PositionEvaluation> {
             .and_then(|i| tokens.get(i + 1))
             .copied()
     };
-    if value("multipv").is_some_and(|v| v != "1") {
-        return None;
-    }
+    let rank = value("multipv").unwrap_or("1").parse().ok()?;
     let score = tokens.iter().position(|&t| t == "score")?;
     let kind = *tokens.get(score + 1)?;
     let raw: i32 = tokens.get(score + 2)?.parse().ok()?;
@@ -1341,7 +1483,7 @@ fn parse_info(line: &str, pov: &str, ply: u32) -> Option<PositionEvaluation> {
             .map(|s| s.to_string())
             .collect();
     }
-    Some(eval)
+    Some((rank, eval))
 }
 
 #[cfg(test)]
@@ -1768,6 +1910,83 @@ mod supervisor_tests {
 #[cfg(test)]
 mod real_pipeline_tests {
     use super::*;
+    #[test]
+    fn study_requires_a_saved_engine_and_valid_search_parameters() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = storage::open(&dir.path().join("study.sqlite")).unwrap();
+        let mut request = StudyAnalysis {
+            initial_fen: chess::INITIAL_FEN.into(),
+            paths: vec![vec![]],
+            depth: 6,
+            lines: 2,
+            preview: true,
+        };
+        let failure = |r: &StudyAnalysis| r.run(&conn, || false, |_| panic!()).unwrap_err().message;
+        assert!(failure(&request).contains("Настройки"));
+        request.lines = 4;
+        assert!(failure(&request).contains("параметры"));
+        request.lines = 1;
+        request.paths = vec![vec!["e2e4\nquit".into()]];
+        assert!(failure(&request).contains("параметры"));
+    }
+
+    #[test]
+    #[ignore = "Set CHESSPUSH_STOCKFISH to run the actual official engine"]
+    fn real_stockfish_study_uses_saved_profile_and_replays_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = storage::open(&dir.path().join("study.sqlite")).unwrap();
+        let config = EngineConfig {
+            path: std::env::var("CHESSPUSH_STOCKFISH").unwrap(),
+            hash_mb: 16,
+            ..Default::default()
+        };
+        save_configuration(&conn, &config).unwrap();
+        let mut request = StudyAnalysis {
+            initial_fen: chess::INITIAL_FEN.into(),
+            paths: vec![
+                vec!["e2e4".into()],
+                vec!["d2d4".into(), "d7d5".into()],
+                ["f2f3", "e7e5", "g2g4", "d8h4"].map(String::from).to_vec(),
+            ],
+            depth: 6,
+            lines: 3,
+            preview: true,
+        };
+        let mut updates = Vec::new();
+        request
+            .run(
+                &conn,
+                || false,
+                |p| {
+                    updates.push(p);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(updates.iter().any(|p| !p.finished));
+        let results: Vec<_> = updates.iter().filter(|p| p.finished).collect();
+        assert_eq!(results.len(), 3);
+        for (i, pov) in ["black", "white"].into_iter().enumerate() {
+            assert_eq!(results[i].index, i);
+            assert_eq!(results[i].values.len(), 3);
+            for value in &results[i].values {
+                assert_eq!(value.root_pov, pov);
+                assert_eq!(value.depth, 6);
+                assert!(value.cp.is_some() && !value.pv.is_empty());
+            }
+        }
+        assert_eq!(
+            results[2].values[0].terminal_outcome.as_deref(),
+            Some("black")
+        );
+        assert_eq!(
+            queue_status(&conn).unwrap().identity.unwrap().options["MultiPV"],
+            "1"
+        );
+        request.paths = vec![vec!["e2e5".into()]];
+        assert!(request.run(&conn, || false, |_| panic!()).is_err());
+    }
+
     #[test]
     #[ignore = "Set CHESSPUSH_STOCKFISH to run the actual official engine"]
     fn real_stockfish_full_game_persists_and_feeds_metrics() {

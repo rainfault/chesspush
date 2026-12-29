@@ -3,7 +3,6 @@ import { errorMessage } from "../api";
 import type { KnowledgeTarget } from "../knowledge/Knowledge";
 import type { DocumentPosition } from "../knowledge/types";
 import type { AccountStatus } from "../lichess";
-import type { Target } from "../practice/api";
 import { openReview, type OpenReview, type ReviewTarget } from "./api";
 import { Library } from "./Library";
 import { ReviewTree } from "./ReviewTree";
@@ -21,7 +20,6 @@ interface Props {
   onOpenGraph: (position: DocumentPosition) => void;
   onSettings: () => void;
   onAuthenticate: () => void;
-  onPractice?: (target: Target) => void;
 }
 interface Session {
   version: number;
@@ -50,13 +48,6 @@ export function GameReview(props: Props) {
     try {
       const review = await openReview(target);
       if (version !== request.current) return;
-      const v = target.variation;
-      if (
-        v &&
-        (v.document_id !== review.document.id ||
-          v.revision !== review.document.revision)
-      )
-        throw new Error("Разбор изменился. Выбери позицию заново.");
       const incomplete =
         review.source_nodes.length !== review.game.replay.nodes.length;
       const unlocked =
@@ -70,11 +61,9 @@ export function GameReview(props: Props) {
         target,
         unlocked,
         card: card && unlocked,
-        tree: v
-          ? { chapterId: v.chapter_id, nodeId: v.node_id }
-          : incomplete
-            ? { chapterId: review.chapter_id, nodeId: review.node_id }
-            : undefined,
+        tree: incomplete
+          ? { chapterId: review.chapter_id, nodeId: review.node_id }
+          : undefined,
       });
       window.scrollTo(0, 0);
     } catch (e) {
@@ -119,7 +108,7 @@ export function GameReview(props: Props) {
               session.review.game.replay.nodes.length
             )
               close(false);
-            else void open({ ...session.target, variation: undefined });
+            else void open(session.target);
           }}
         />
       ) : (
